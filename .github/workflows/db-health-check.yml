@@ -1,0 +1,21 @@
+name: Database Health Check
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consultar /health del backend desplegado
+        run: |
+          response=$(curl -sf https://orderfast-backend.vercel.app/health)
+          echo "Respuesta: $response"
+          mongo_status=$(echo "$response" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>console.log(JSON.parse(d).data.mongo))")
+          if [ "$mongo_status" != "up" ]; then
+            echo "La base de datos no está disponible (mongo=$mongo_status)"
+            exit 1
+          fi
+          echo "MongoDB Atlas: up"
