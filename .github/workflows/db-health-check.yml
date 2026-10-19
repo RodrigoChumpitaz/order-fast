@@ -19,3 +19,18 @@ jobs:
             exit 1
           fi
           echo "MongoDB Atlas: up"
+
+  supabase-keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consultar Supabase para evitar la pausa por inactividad
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          status=$(curl -s -o /dev/null -w "%{http_code}" "$SUPABASE_URL/auth/v1/health" -H "apikey: $SUPABASE_ANON_KEY")
+          if [ "$status" != "200" ]; then
+            echo "Supabase no responde (HTTP $status)"
+            exit 1
+          fi
+          echo "Supabase Auth: up"
