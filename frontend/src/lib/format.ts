@@ -1,4 +1,4 @@
-import type { OrderStatus } from "@/types";
+import type { CouponTemplate, OrderStatus, PaymentMethod, Role } from "@/types";
 
 export function formatCurrency(amount: number): string {
   return new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN" }).format(amount);
@@ -45,4 +45,37 @@ const PROGRESS: Record<OrderStatus, number> = {
 
 export function getOrderProgress(status: OrderStatus): number {
   return PROGRESS[status];
+}
+
+export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
+  CASH: "Efectivo",
+  CARD: "Tarjeta",
+  YAPE: "Yape",
+  PLIN: "Plin",
+};
+
+export const ROLE_LABEL: Record<Role, string> = {
+  CUSTOMER: "Cliente",
+  STAFF: "Staff",
+  ADMIN: "Administrador",
+};
+
+export function formatDiscount(template: Pick<CouponTemplate, "discountType" | "discountValue">): string {
+  return template.discountType === "PERCENTAGE"
+    ? `${template.discountValue}% de descuento`
+    : `${formatCurrency(template.discountValue)} de descuento`;
+}
+
+// Estimación para mostrar antes de pedir; el total definitivo siempre lo calcula el servidor
+export function estimateDiscount(
+  subtotal: number,
+  template: Pick<CouponTemplate, "discountType" | "discountValue">,
+): number {
+  const raw = template.discountType === "PERCENTAGE" ? subtotal * (template.discountValue / 100) : template.discountValue;
+  return Math.round(Math.min(raw, subtotal) * 100) / 100;
+}
+
+// "MARÍA ELENA QUISPE" -> "María Elena Quispe"
+export function toTitleCase(text: string): string {
+  return text.toLocaleLowerCase("es-PE").replace(/(^|\s)\p{L}/gu, (match) => match.toLocaleUpperCase("es-PE"));
 }

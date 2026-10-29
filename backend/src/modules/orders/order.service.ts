@@ -1,20 +1,19 @@
 import mongoose from "mongoose";
-import { waitUntil } from "@vercel/functions";
-import { OrderModel, type OrderType } from "./order.model";
+import { OrderModel, type OrderActorType, type OrderDoc, type OrderType, type PaymentMethod } from "./order.model";
 import { TableModel } from "../tables/table.model";
 import { ProductModel } from "../products/product.model";
 import { CouponModel } from "../loyalty/coupon.model";
 import { CouponTemplateModel } from "../loyalty/couponTemplate.model";
 import * as loyaltyService from "../loyalty/loyalty.service";
-import * as notificationService from "../notifications/notification.service";
 import type { Role, UserDoc } from "../users/user.model";
 import { AppError, BusinessRuleError, ForbiddenError, NotFoundError } from "../../shared/errors/AppError";
 import { round2 } from "../../shared/utils/money";
+import { generateAccessToken, matchesAccessToken } from "../../shared/utils/accessToken";
 import { validateTransition, type OrderAction, type OrderStatus } from "./order.state-machine";
-import { broadcastRealtimeEvent } from "../../config/realtime";
+import { dispatchOrderEvent, notificationEvent } from "./order.events";
 import { env } from "../../config/env";
-
-const ORDERS_REALTIME_TOPIC = "orders";
+import { logger } from "../../config/logger";
+import { isWriteConflictError } from "../../shared/utils/mongoErrors";
 
 interface CreateOrderItemInput {
   product: string;
@@ -29,6 +28,33 @@ interface CreateOrderInput {
   guestName?: string;
   guestPhone?: string;
   couponCode?: string;
+}
+
+export interface OrderActor {
+  user?: UserDoc;
+  // Credencial entregada al invitado al crear su pedido (header X-Order-Token)
+  guestToken?: string;
+}
+
+function isStaffUser(user?: UserDoc) {
+  return user?.role === "STAFF" || user?.role === "ADMIN";
+}
+
+function isOrderOwner(order: OrderDoc, user?: UserDoc) {
+  return !!user && !!order.customer && order.customer.toString() === user._id.toString();
+}
+
+function isAuthorizedGuest(order: OrderDoc & { guestAccessTokenHash?: string | null }, guestToken?: string) {
+  return !order.customer && matchesAccessToken(guestToken, order.guestAccessTokenHash);
+}
+
+// Pedido del propio comensal: cliente dueño o invitado con su credencial (no incluye al personal)
+export async function getOwnOrder(id: string, actor: OrderActor) {
+  const order = await OrderModel.findById(id).select("+guestAccessTokenHash");
+  if (!order || (!isOrderOwner(order, actor.user) && !isAuthorizedGuest(order, actor.guestToken))) {
+    throw new NotFoundError("Pedido no encontrado.");
+  }
+  return order;
 }
 
 const STATUS_MESSAGES: Record<OrderStatus, string> = {
@@ -94,6 +120,7 @@ export async function createOrder(input: CreateOrderInput, user?: UserDoc) {
   }
 
   const total = round2(subtotal - discount);
+  const guestAccess = isCustomerSelfOrder ? null : generateAccessToken();
 
   const session = await mongoose.startSession();
   try {
@@ -117,6 +144,7 @@ export async function createOrder(input: CreateOrderInput, user?: UserDoc) {
           customer: isCustomerSelfOrder ? user!._id : null,
           guestName: isCustomerSelfOrder ? "" : input.guestName,
           guestPhone: isCustomerSelfOrder ? "" : (input.guestPhone ?? ""),
+          guestAccessTokenHash: guestAccess?.hash ?? null,
           type: input.type,
           table: table?._id ?? null,
           items,
@@ -125,8 +153,16 @@ export async function createOrder(input: CreateOrderInput, user?: UserDoc) {
           appliedCoupon: coupon?._id ?? null,
           total,
           status: "PENDING",
-          statusHistory: [{ status: "PENDING", comment: "Pedido creado" }],
+          statusHistory: [
+            {
+              status: "PENDING",
+              comment: "Pedido creado",
+              updatedBy: user?._id ?? null,
+              actorType: user ? user.role : "GUEST",
+            },
+          ],
           notes: input.notes ?? "",
+          expiresAt: new Date(Date.now() + env.ORDER_PENDING_TIMEOUT_MINUTES * 60_000),
         },
       ],
       { session },
@@ -146,14 +182,13 @@ export async function createOrder(input: CreateOrderInput, user?: UserDoc) {
 
     await session.commitTransaction();
 
-    waitUntil(
-      broadcastRealtimeEvent(ORDERS_REALTIME_TOPIC, "new_order", {
-        orderId: order._id.toString(),
-        type: order.type,
-      }).catch(() => {}),
-    );
+    dispatchOrderEvent({
+      type: "REALTIME_BROADCAST",
+      orderId: order._id.toString(),
+      payload: { event: "new_order", data: { orderId: order._id.toString(), type: order.type } },
+    });
 
-    return order;
+    return { order, guestAccessToken: guestAccess?.token ?? null };
   } catch (error) {
     await session.abortTransaction();
     throw error;
@@ -183,16 +218,65 @@ export async function listOrders(filters: { status?: OrderStatus; page?: number;
   return { orders, total, page, limit };
 }
 
-export async function getOrderById(id: string) {
-  const order = await OrderModel.findById(id).populate("table").populate("customer").populate("items.product");
+// Devuelve el pedido solo al personal, al cliente dueño o al invitado con su credencial.
+// Cualquier otro caso responde 404 para no confirmar que el pedido existe.
+export async function getOrderById(id: string, actor: OrderActor) {
+  const order = await OrderModel.findById(id).select("+guestAccessTokenHash");
   if (!order) throw new NotFoundError("Pedido no encontrado.");
-  return order;
+
+  if (isStaffUser(actor.user)) {
+    return order.populate(["table", "customer", "items.product"]);
+  }
+  if (!isOrderOwner(order, actor.user) && !isAuthorizedGuest(order, actor.guestToken)) {
+    throw new NotFoundError("Pedido no encontrado.");
+  }
+  return order.populate({ path: "table", select: "number" });
+}
+
+// Vista mínima del pedido para el comensal: sin datos del cliente ni información interna
+export function toTrackingView(order: OrderDoc) {
+  const table = order.table as unknown as { _id?: unknown; number?: number } | null;
+  return {
+    _id: order._id,
+    type: order.type,
+    table: table && typeof table === "object" && "number" in table ? { _id: table._id, number: table.number } : table,
+    items: order.items.map((item) => ({
+      productName: item.productName,
+      unitPrice: item.unitPrice,
+      quantity: item.quantity,
+      subtotal: item.subtotal,
+    })),
+    subtotal: order.subtotal,
+    discount: order.discount,
+    total: order.total,
+    pointsEarned: order.pointsEarned,
+    paymentMethod: order.payment?.method ?? null,
+    status: order.status,
+    statusHistory: order.statusHistory.map((entry) => ({
+      status: entry.status,
+      date: entry.date,
+      comment: entry.comment,
+    })),
+    notes: order.notes,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+  };
+}
+
+export function presentOrder(order: OrderDoc, user?: UserDoc) {
+  return isStaffUser(user) ? order : toTrackingView(order);
 }
 
 export async function transitionOrder(
   id: string,
   action: OrderAction,
-  opts: { comment?: string; updatedBy?: string },
+  opts: {
+    comment?: string;
+    updatedBy?: string;
+    actorType?: OrderActorType;
+    onlyIfStatus?: OrderStatus;
+    paymentMethod?: PaymentMethod;
+  },
 ) {
   const session = await mongoose.startSession();
   try {
@@ -200,6 +284,9 @@ export async function transitionOrder(
 
     const order = await OrderModel.findById(id).session(session);
     if (!order) throw new NotFoundError("Pedido no encontrado.");
+    if (opts.onlyIfStatus && order.status !== opts.onlyIfStatus) {
+      throw new BusinessRuleError(`El pedido ya no está en estado ${opts.onlyIfStatus}.`);
+    }
 
     const nextStatus = validateTransition(order.status as OrderStatus, action);
 
@@ -234,11 +321,20 @@ export async function transitionOrder(
       });
     }
 
+    if (action === "confirm" && opts.paymentMethod) {
+      order.payment = {
+        method: opts.paymentMethod,
+        registeredAt: new Date(),
+        registeredBy: opts.updatedBy ? new mongoose.Types.ObjectId(opts.updatedBy) : null,
+      };
+    }
+
     order.status = nextStatus;
     order.statusHistory.push({
       status: nextStatus,
       comment: opts.comment ?? "",
       updatedBy: opts.updatedBy ? new mongoose.Types.ObjectId(opts.updatedBy) : null,
+      actorType: opts.actorType ?? null,
     });
     await order.save({ session });
 
@@ -256,25 +352,16 @@ export async function transitionOrder(
     await session.commitTransaction();
 
     if (order.customer) {
-      waitUntil(
-        notificationService
-          .createNotification(
-            order.customer,
-            "ORDER_UPDATED",
-            "Pedido actualizado",
-            STATUS_MESSAGES[nextStatus],
-            order._id,
-          )
-          .catch(() => {}),
+      dispatchOrderEvent(
+        notificationEvent(order._id.toString(), order.customer.toString(), "Pedido actualizado", STATUS_MESSAGES[nextStatus]),
       );
     }
 
-    waitUntil(
-      broadcastRealtimeEvent(ORDERS_REALTIME_TOPIC, "order_status_changed", {
-        orderId: order._id.toString(),
-        status: nextStatus,
-      }).catch(() => {}),
-    );
+    dispatchOrderEvent({
+      type: "REALTIME_BROADCAST",
+      orderId: order._id.toString(),
+      payload: { event: "order_status_changed", data: { orderId: order._id.toString(), status: nextStatus } },
+    });
 
     return order;
   } catch (error) {
@@ -285,23 +372,26 @@ export async function transitionOrder(
   }
 }
 
-export async function cancelOrder(id: string, actor: { user?: UserDoc }, comment?: string) {
-  const order = await OrderModel.findById(id);
+export async function cancelOrder(id: string, actor: OrderActor, comment?: string) {
+  const order = await OrderModel.findById(id).select("+guestAccessTokenHash");
   if (!order) throw new NotFoundError("Pedido no encontrado.");
 
-  const isStaff = actor.user?.role === "STAFF" || actor.user?.role === "ADMIN";
-  const isOwner = !!actor.user && !!order.customer && order.customer.toString() === actor.user._id.toString();
-  const isGuestOrder = !order.customer;
+  const isStaff = isStaffUser(actor.user);
+  const isOwner = isOrderOwner(order, actor.user);
+  const isGuest = !isStaff && !isOwner && isAuthorizedGuest(order, actor.guestToken);
 
-  const allowed = isStaff || isOwner || (isGuestOrder && !actor.user);
-  if (!allowed) {
-    throw new ForbiddenError("No puedes cancelar este pedido.");
+  if (!isStaff && !isOwner && !isGuest) {
+    throw new NotFoundError("Pedido no encontrado.");
   }
   if (!isStaff && order.status !== "PENDING") {
     throw new AppError("Solo se puede cancelar un pedido mientras está pendiente.", 422);
   }
 
-  return transitionOrder(id, "cancel", { comment, updatedBy: actor.user?._id?.toString() });
+  return transitionOrder(id, "cancel", {
+    comment,
+    updatedBy: isGuest ? undefined : actor.user?._id?.toString(),
+    actorType: isGuest ? "GUEST" : (actor.user!.role as OrderActorType),
+  });
 }
 
 const ACTION_ROLES: Partial<Record<OrderAction, Role[]>> = {
@@ -315,8 +405,9 @@ const ACTION_ROLES: Partial<Record<OrderAction, Role[]>> = {
 export async function updateOrderStatus(
   id: string,
   action: OrderAction,
-  actor: { user?: UserDoc },
+  actor: OrderActor,
   comment?: string,
+  paymentMethod?: PaymentMethod,
 ) {
   if (action === "cancel") {
     return cancelOrder(id, actor, comment);
@@ -327,7 +418,43 @@ export async function updateOrderStatus(
     throw new ForbiddenError();
   }
 
-  return transitionOrder(id, action, { comment, updatedBy: actor.user._id.toString() });
+  return transitionOrder(id, action, {
+    comment,
+    updatedBy: actor.user._id.toString(),
+    actorType: actor.user.role as OrderActorType,
+    paymentMethod,
+  });
+}
+
+// Cancela los pedidos PENDING cuyo plazo venció. Es idempotente: cada cancelación se hace en una
+// transacción que vuelve a comprobar el estado, así que un pedido confirmado entre la búsqueda y la
+// cancelación se respeta, y dos ejecuciones simultáneas no devuelven el stock dos veces.
+export async function expireStaleOrders(now = new Date(), limit = 100) {
+  const legacyCutoff = new Date(now.getTime() - env.ORDER_PENDING_TIMEOUT_MINUTES * 60_000);
+  const stale = await OrderModel.find({
+    status: "PENDING",
+    $or: [{ expiresAt: { $lte: now } }, { expiresAt: null, createdAt: { $lte: legacyCutoff } }],
+  })
+    .select("_id")
+    .limit(limit)
+    .lean();
+
+  let cancelled = 0;
+  for (const { _id } of stale) {
+    try {
+      await transitionOrder(_id.toString(), "cancel", {
+        comment: "Cancelado automáticamente por superar el tiempo de espera",
+        actorType: "SYSTEM",
+        onlyIfStatus: "PENDING",
+      });
+      cancelled++;
+    } catch (error) {
+      if (!(error instanceof AppError) && !isWriteConflictError(error)) {
+        logger.error({ err: error, orderId: _id.toString() }, "No se pudo cancelar el pedido vencido");
+      }
+    }
+  }
+  return { found: stale.length, cancelled };
 }
 
 export async function getWaitEstimate() {

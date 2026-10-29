@@ -3,6 +3,7 @@ import { Error as MongooseError } from "mongoose";
 import { ZodError } from "zod";
 import { AppError } from "../errors/AppError";
 import { formatZodError } from "../utils/zodError";
+import { isWriteConflictError } from "../utils/mongoErrors";
 import { logger } from "../../config/logger";
 
 export function notFoundHandler(req: Request, res: Response) {
@@ -37,6 +38,13 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     return res.status(err.statusCode).json({
       success: false,
       error: { message: err.message, details: err.details },
+    });
+  }
+
+  if (isWriteConflictError(err)) {
+    return res.status(409).json({
+      success: false,
+      error: { message: "El recurso fue modificado al mismo tiempo por otra operación. Intenta nuevamente." },
     });
   }
 

@@ -13,7 +13,7 @@ export const openApiDocument = {
     title: "OrderFast API",
     version: "0.1.0",
     description:
-      "API de OrderFast (pedidos para mesa y para llevar). La autenticación la emite Supabase; este backend solo verifica el token contra el JWKS del proyecto y refleja el perfil de negocio en MongoDB. Para probar los endpoints protegidos desde este Swagger, obtén un access_token real haciendo login contra tu proyecto de Supabase (por ejemplo con curl a `POST {SUPABASE_URL}/auth/v1/token?grant_type=password`) y pégalo con el botón 'Authorize'. El primer usuario ADMIN se crea con `npm run promote-user -- <email> ADMIN` (requiere haber iniciado sesión al menos una vez).\n\n**Tiempo real (Supabase Realtime, fuera de este Swagger):** cuando se crea o cambia de estado un pedido, el backend publica un broadcast en el topic `orders` de Supabase Realtime — evento `new_order` con `{ orderId, type }` al crear, y `order_status_changed` con `{ orderId, status }` en cada transición. El frontend se suscribe directo a Supabase (WebSocket) con `supabase.channel('orders').on('broadcast', { event: '*' }, cb).subscribe()`; el payload es solo un aviso, el detalle completo del pedido se obtiene llamando a `GET /api/v1/orders/{id}` con el token de sesión.",
+      "API de OrderFast (pedidos para mesa y para llevar). La autenticación la emite Supabase; este backend solo verifica el token contra el JWKS del proyecto y refleja el perfil de negocio en MongoDB. Para probar los endpoints protegidos desde este Swagger, obtén un access_token real haciendo login contra tu proyecto de Supabase (por ejemplo con curl a `POST {SUPABASE_URL}/auth/v1/token?grant_type=password`) y pégalo con el botón 'Authorize'. El primer usuario ADMIN se crea con `npm run promote-user -- <email> ADMIN` (requiere haber iniciado sesión al menos una vez).\n\n**Tiempo real (Supabase Realtime, fuera de este Swagger):** cuando se crea o cambia de estado un pedido, el backend publica un broadcast en el topic `orders` de Supabase Realtime — evento `new_order` con `{ orderId, type }` al crear, y `order_status_changed` con `{ orderId, status }` en cada transición. El frontend se suscribe directo a Supabase (WebSocket) con `supabase.channel('orders').on('broadcast', { event: '*' }, cb).subscribe()`; el payload es solo un aviso, el detalle del pedido se obtiene llamando a `GET /api/v1/orders/{id}` con el token de sesión o, para invitados, con el header `X-Order-Token`.\n\n**Acceso a pedidos:** un pedido solo lo pueden consultar o cancelar el personal (STAFF/ADMIN), el cliente autenticado dueño del pedido o el invitado que presente la credencial `guestAccessToken` recibida al crearlo, en el header `X-Order-Token`. El id del pedido no es suficiente: sin credencial la API responde 404.\n\n**Límites:** la API aplica un límite de solicitudes por IP y uno más estricto para crear pedidos (respuesta 429). Los pedidos aceptan como máximo 30 productos distintos y 50 unidades por producto.",
   },
   servers: [{ url: "/", description: "Servidor actual" }],
   security: [{ bearerAuth: [] }],
@@ -26,6 +26,9 @@ export const openApiDocument = {
     { name: "Pedidos", description: "Pedidos (mesa y para llevar)" },
     { name: "Fidelización", description: "Puntos, cupones y recompensas" },
     { name: "Notificaciones", description: "Notificaciones del cliente" },
+    { name: "Reseñas", description: "Calificación de pedidos entregados" },
+    { name: "Identidad", description: "Consulta de DNI" },
+    { name: "Mantenimiento", description: "Tareas programadas internas" },
   ],
   paths: {
     "/health": {
@@ -339,6 +342,29 @@ export const openApiDocument = {
           "401": errorResponse("No autenticado"),
         },
       },
+      patch: {
+        tags: ["Usuarios"],
+        summary: "Actualizar nombre y teléfono propios",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  name: { type: "string", maxLength: 100, example: "María Quispe" },
+                  phone: { type: "string", pattern: "^\\d{0,9}$", example: "999888777" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": { description: "Perfil actualizado" },
+          "401": errorResponse("No autenticado"),
+          "422": errorResponse("Datos de entrada inválidos"),
+        },
+      },
     },
     "/api/v1/users": {
       get: {
@@ -550,6 +576,8 @@ export const openApiDocument = {
       post: {
         tags: ["Pedidos"],
         summary: "Crear pedido (con o sin sesión iniciada)",
+        description:
+          "Si el pedido es de invitado, la respuesta incluye `guestAccessToken`: es la única vez que se entrega y el cliente debe guardarlo para consultar o cancelar su pedido. El pedido vence (se cancela y devuelve el stock) si sigue PENDING después de ORDER_PENDING_TIMEOUT_MINUTES.",
         security: [],
         requestBody: {
           required: true,
@@ -562,12 +590,30 @@ export const openApiDocument = {
               "application/json": {
                 schema: {
                   type: "object",
-                  properties: { success: { type: "boolean" }, data: { $ref: "#/components/schemas/Order" } },
+                  properties: {
+                    success: { type: "boolean" },
+                    data: {
+                      allOf: [
+                        { $ref: "#/components/schemas/OrderTracking" },
+                        {
+                          type: "object",
+                          properties: {
+                            guestAccessToken: {
+                              type: "string",
+                              nullable: true,
+                              description: "Credencial del invitado; null si el pedido se creó con sesión de cliente",
+                            },
+                          },
+                        },
+                      ],
+                    },
+                  },
                 },
               },
             },
           },
           "404": errorResponse("Producto o mesa no encontrada."),
+          "429": errorResponse("Demasiadas solicitudes"),
           "422": errorResponse("Datos de entrada inválidos o stock insuficiente"),
         },
       },
@@ -661,8 +707,10 @@ export const openApiDocument = {
       parameters: [{ $ref: "#/components/parameters/IdParam" }],
       get: {
         tags: ["Pedidos"],
-        summary: "Obtener un pedido por id (público, para seguimiento de invitados)",
-        security: [],
+        summary: "Obtener un pedido por id (personal, cliente dueño o invitado con credencial)",
+        description:
+          "STAFF/ADMIN reciben el pedido completo. El cliente dueño y el invitado con `X-Order-Token` válido reciben una vista mínima (`OrderTracking`) sin datos del cliente. En cualquier otro caso responde 404 sin revelar si el pedido existe.",
+        security: [{ bearerAuth: [] }, { orderToken: [] }],
         responses: {
           "200": {
             description: "Pedido encontrado",
@@ -670,7 +718,12 @@ export const openApiDocument = {
               "application/json": {
                 schema: {
                   type: "object",
-                  properties: { success: { type: "boolean" }, data: { $ref: "#/components/schemas/Order" } },
+                  properties: {
+                    success: { type: "boolean" },
+                    data: {
+                      oneOf: [{ $ref: "#/components/schemas/Order" }, { $ref: "#/components/schemas/OrderTracking" }],
+                    },
+                  },
                 },
               },
             },
@@ -685,8 +738,8 @@ export const openApiDocument = {
         tags: ["Pedidos"],
         summary: "Cambiar el estado del pedido (un solo endpoint para toda la FSM)",
         description:
-          "El campo 'action' del body define la transición. 'confirm' (PENDING→CONFIRMED), 'prepare' (CONFIRMED→PREPARING), 'markReady' (PREPARING→READY) y 'deliver' (READY→DELIVERED) requieren rol STAFF o ADMIN; al llegar a DELIVERED se otorgan los puntos de fidelización si el pedido tiene cliente autenticado. 'refund' (desde DELIVERED o CANCELLED) requiere rol ADMIN y revierte los puntos otorgados, si los hubo. 'cancel' (desde PENDING, CONFIRMED o PREPARING) lo puede ejecutar STAFF/ADMIN en cualquiera de esos estados, o el dueño autenticado / un invitado solo mientras el pedido sigue PENDING.",
-        security: [],
+          "El campo 'action' del body define la transición. 'confirm' (PENDING→CONFIRMED), 'prepare' (CONFIRMED→PREPARING), 'markReady' (PREPARING→READY) y 'deliver' (READY→DELIVERED) requieren rol STAFF o ADMIN; al llegar a DELIVERED se otorgan los puntos de fidelización si el pedido tiene cliente autenticado. 'refund' (desde DELIVERED o CANCELLED) requiere rol ADMIN y revierte los puntos otorgados, si los hubo. 'cancel' (desde PENDING, CONFIRMED o PREPARING) lo puede ejecutar STAFF/ADMIN en cualquiera de esos estados, o el dueño autenticado / el invitado con `X-Order-Token` válido solo mientras el pedido sigue PENDING. Quien no tenga acceso al pedido recibe 404.",
+        security: [{ bearerAuth: [] }, { orderToken: [] }],
         requestBody: {
           required: true,
           content: { "application/json": { schema: { $ref: "#/components/schemas/UpdateOrderStatusRequest" } } },
@@ -706,9 +759,133 @@ export const openApiDocument = {
           "401": errorResponse("No autenticado"),
           "403": errorResponse("No autorizado para esta acción"),
           "404": errorResponse("Pedido no encontrado."),
+          "409": errorResponse("El pedido fue modificado al mismo tiempo por otra operación."),
           "422": errorResponse(
             'No se puede ejecutar la acción indicada desde el estado actual del pedido, o el saldo de puntos quedaría negativo.',
           ),
+        },
+      },
+    },
+    "/api/v1/orders/{id}/review": {
+      parameters: [{ $ref: "#/components/parameters/IdParam" }],
+      post: {
+        tags: ["Reseñas"],
+        summary: "Calificar un pedido entregado (cliente dueño o invitado con credencial)",
+        description: "Una sola reseña por pedido y solo cuando el pedido está DELIVERED. El personal no puede calificar.",
+        security: [{ bearerAuth: [] }, { orderToken: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["rating"],
+                properties: {
+                  rating: { type: "integer", minimum: 1, maximum: 5, example: 5 },
+                  comment: { type: "string", maxLength: 500, example: "Todo muy rico" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "201": { description: "Reseña registrada" },
+          "404": errorResponse("Pedido no encontrado."),
+          "422": errorResponse("El pedido aún no fue entregado o ya fue calificado"),
+        },
+      },
+    },
+    "/api/v1/reviews": {
+      get: {
+        tags: ["Reseñas"],
+        summary: "Listar reseñas con la calificación promedio (STAFF o ADMIN)",
+        parameters: [
+          { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 } },
+          { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 100, default: 20 } },
+        ],
+        responses: {
+          "200": { description: "Reseñas paginadas: `data.reviews` y `data.average`" },
+          "401": errorResponse("No autenticado"),
+          "403": errorResponse("No autorizado para esta acción"),
+        },
+      },
+    },
+    "/api/v1/identity/dni/{dni}": {
+      get: {
+        tags: ["Identidad"],
+        summary: "Consultar nombre por DNI para autocompletar datos",
+        description:
+          "La consulta la hace el backend contra el proveedor externo. **Actualmente usa un proveedor simulado** con DNIs de prueba: 12345678, 45678912, 70123456 y 87654321. El DNI 99999999 simula una caída del proveedor (502). Tiene un límite de consultas por IP para evitar la enumeración de documentos.",
+        security: [],
+        parameters: [
+          { name: "dni", in: "path", required: true, schema: { type: "string", pattern: "^\\d{8}$", example: "12345678" } },
+        ],
+        responses: {
+          "200": {
+            description: "Datos encontrados",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean" },
+                    data: {
+                      type: "object",
+                      properties: {
+                        dni: { type: "string" },
+                        firstName: { type: "string" },
+                        lastName: { type: "string" },
+                        fullName: { type: "string" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          "404": errorResponse("No se encontraron datos para ese DNI."),
+          "422": errorResponse("El DNI debe tener 8 dígitos."),
+          "429": errorResponse("Demasiadas solicitudes"),
+          "502": errorResponse("El servicio de consulta de DNI no está disponible."),
+        },
+      },
+    },
+    "/api/v1/maintenance/run": {
+      post: {
+        tags: ["Mantenimiento"],
+        summary: "Cancelar pedidos vencidos y reintentar eventos fallidos",
+        description:
+          "Lo invoca la tarea programada (workflow Order Maintenance). Cancela los pedidos PENDING cuyo plazo venció devolviendo su stock, y reintenta los avisos de tiempo real y notificaciones que quedaron en la bandeja de eventos fallidos.",
+        security: [{ cronSecret: [] }],
+        responses: {
+          "200": {
+            description: "Resultado del mantenimiento",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean" },
+                    data: {
+                      type: "object",
+                      properties: {
+                        expiredOrders: {
+                          type: "object",
+                          properties: { found: { type: "integer" }, cancelled: { type: "integer" } },
+                        },
+                        failedEvents: {
+                          type: "object",
+                          properties: { pending: { type: "integer" }, delivered: { type: "integer" } },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          "401": errorResponse("No autenticado"),
+          "503": errorResponse("Mantenimiento no configurado"),
         },
       },
     },
@@ -998,6 +1175,17 @@ export const openApiDocument = {
         bearerFormat: "JWT",
         description: "Access token emitido por Supabase Auth",
       },
+      orderToken: {
+        type: "apiKey",
+        in: "header",
+        name: "X-Order-Token",
+        description: "Credencial del invitado (guestAccessToken) devuelta al crear su pedido",
+      },
+      cronSecret: {
+        type: "http",
+        scheme: "bearer",
+        description: "Valor de la variable CRON_SECRET del backend",
+      },
     },
     parameters: {
       IdParam: {
@@ -1134,10 +1322,77 @@ export const openApiDocument = {
                 date: { type: "string", format: "date-time" },
                 comment: { type: "string" },
                 updatedBy: { type: "string", nullable: true },
+                actorType: { type: "string", enum: ["ADMIN", "STAFF", "CUSTOMER", "GUEST", "SYSTEM"], nullable: true },
               },
             },
           },
           notes: { type: "string", example: "" },
+          expiresAt: { type: "string", format: "date-time", nullable: true },
+          payment: {
+            type: "object",
+            properties: {
+              method: { type: "string", enum: ["CASH", "CARD", "YAPE", "PLIN"], nullable: true },
+              registeredAt: { type: "string", format: "date-time", nullable: true },
+              registeredBy: { type: "string", nullable: true },
+            },
+          },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      OrderTracking: {
+        type: "object",
+        description: "Vista mínima del pedido para el comensal, sin datos del cliente",
+        properties: {
+          _id: { type: "string", example: "6aac82df001fa4d642c667bb" },
+          type: { type: "string", enum: ["DINE_IN", "TAKEAWAY"] },
+          table: {
+            nullable: true,
+            type: "object",
+            properties: { _id: { type: "string" }, number: { type: "integer", example: 4 } },
+          },
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                productName: { type: "string" },
+                unitPrice: { type: "number" },
+                quantity: { type: "integer" },
+                subtotal: { type: "number" },
+              },
+            },
+          },
+          subtotal: { type: "number" },
+          discount: { type: "number" },
+          total: { type: "number" },
+          pointsEarned: { type: "number" },
+          paymentMethod: { type: "string", enum: ["CASH", "CARD", "YAPE", "PLIN"], nullable: true },
+          review: {
+            nullable: true,
+            type: "object",
+            properties: {
+              rating: { type: "integer" },
+              comment: { type: "string" },
+              createdAt: { type: "string", format: "date-time" },
+            },
+          },
+          status: {
+            type: "string",
+            enum: ["PENDING", "CONFIRMED", "PREPARING", "READY", "DELIVERED", "CANCELLED", "REFUNDED"],
+          },
+          statusHistory: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                status: { type: "string" },
+                date: { type: "string", format: "date-time" },
+                comment: { type: "string" },
+              },
+            },
+          },
+          notes: { type: "string" },
           createdAt: { type: "string", format: "date-time" },
           updatedAt: { type: "string", format: "date-time" },
         },
@@ -1151,18 +1406,24 @@ export const openApiDocument = {
           items: {
             type: "array",
             minItems: 1,
+            maxItems: 30,
             items: {
               type: "object",
               required: ["product", "quantity"],
               properties: {
                 product: { type: "string", example: "6aac82df001fa4d642c6670a" },
-                quantity: { type: "integer", minimum: 1, example: 2 },
+                quantity: { type: "integer", minimum: 1, maximum: 50, example: 2 },
               },
             },
           },
-          notes: { type: "string", example: "" },
-          guestName: { type: "string", description: "Obligatorio si no envías Authorization", example: "Juan Pérez" },
-          guestPhone: { type: "string", example: "" },
+          notes: { type: "string", maxLength: 300, example: "" },
+          guestName: {
+            type: "string",
+            maxLength: 60,
+            description: "Obligatorio si no envías Authorization",
+            example: "Juan Pérez",
+          },
+          guestPhone: { type: "string", pattern: "^\\d{1,9}$", example: "999888777" },
         },
       },
       UpdateOrderStatusRequest: {
@@ -1175,6 +1436,12 @@ export const openApiDocument = {
             example: "confirm",
           },
           comment: { type: "string", example: "" },
+          paymentMethod: {
+            type: "string",
+            enum: ["CASH", "CARD", "YAPE", "PLIN"],
+            description: "Obligatorio cuando action = confirm (RF18)",
+            example: "YAPE",
+          },
         },
       },
       LoyaltyConfig: {

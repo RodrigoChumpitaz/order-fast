@@ -1,22 +1,40 @@
 import { useParams } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchOrder } from "./api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { fetchOrder, transitionOrderStatus } from "./api";
 import { useOrdersRealtime } from "./useOrdersRealtime";
 import { Spinner } from "@/components/ui/Spinner";
 import { OrderStatusBadge } from "@/components/ui/Badge";
-import { formatCurrency, getOrderProgress, ORDER_STATUS_LABEL } from "@/lib/format";
-import type { Table } from "@/types";
+import { formatCurrency, getOrderProgress, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@/lib/format";
+import { ReviewForm } from "./ReviewForm";
+import { Button } from "@/components/ui/Button";
+import { apiErrorMessage } from "@/lib/api";
+import { useToastStore } from "@/stores/toastStore";
 
 export function OrderTrackingPage() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
+  const showToast = useToastStore((state) => state.showToast);
 
   const orderQuery = useQuery({
     queryKey: ["order", id],
     queryFn: () => fetchOrder(id!),
     enabled: !!id,
     refetchInterval: 15_000,
+    retry: false,
   });
+
+  const cancelMutation = useMutation({
+    mutationFn: () => transitionOrderStatus(id!, "cancel"),
+    onSuccess: () => {
+      showToast("Pedido cancelado");
+      queryClient.invalidateQueries({ queryKey: ["order", id] });
+    },
+    onError: (error) => showToast(apiErrorMessage(error), "error"),
+  });
+
+  function handleCancel() {
+    if (window.confirm("¿Seguro que quieres cancelar tu pedido?")) cancelMutation.mutate();
+  }
 
   useOrdersRealtime({
     onStatusChanged: (payload) => {
@@ -35,12 +53,20 @@ export function OrderTrackingPage() {
   }
 
   if (!orderQuery.data) {
-    return <p className="py-24 text-center text-sm text-muted">No encontramos ese pedido.</p>;
+    return (
+      <div className="mx-auto flex max-w-md flex-col gap-2 py-24 text-center">
+        <p className="text-sm font-medium text-ink">No encontramos ese pedido.</p>
+        <p className="text-sm text-muted">
+          El seguimiento solo está disponible en el dispositivo y navegador donde se hizo el pedido, o iniciando sesión
+          con la cuenta que lo realizó. Si necesitas ayuda, consulta al personal.
+        </p>
+      </div>
+    );
   }
 
   const order = orderQuery.data;
   const progress = getOrderProgress(order.status);
-  const table = typeof order.table === "object" ? (order.table as Table) : null;
+  const table = typeof order.table === "object" ? order.table : null;
 
   return (
     <div className="mx-auto flex max-w-lg flex-col gap-6">
@@ -69,10 +95,22 @@ export function OrderTrackingPage() {
             </div>
           ))}
         </div>
+        {order.discount > 0 && (
+          <div className="mt-3 flex justify-between border-t border-border pt-3 text-sm text-muted">
+            <span>Descuento por cupón</span>
+            <span>−{formatCurrency(order.discount)}</span>
+          </div>
+        )}
         <div className="mt-3 flex justify-between border-t border-border pt-3 font-semibold text-ink">
           <span>Total</span>
           <span>{formatCurrency(order.total)}</span>
         </div>
+        {order.paymentMethod && (
+          <p className="mt-2 text-xs text-muted">Pagado con {PAYMENT_METHOD_LABEL[order.paymentMethod]}</p>
+        )}
+        {order.pointsEarned > 0 && (
+          <p className="mt-1 text-xs text-muted">Ganaste {order.pointsEarned} puntos con este pedido</p>
+        )}
       </div>
 
       <div className="flex flex-col gap-2">
@@ -84,6 +122,14 @@ export function OrderTrackingPage() {
           </div>
         ))}
       </div>
+
+      {order.status === "DELIVERED" && <ReviewForm orderId={order._id} review={order.review} />}
+
+      {order.status === "PENDING" && (
+        <Button variant="danger" onClick={handleCancel} disabled={cancelMutation.isPending} className="w-full">
+          {cancelMutation.isPending ? "Cancelando..." : "Cancelar pedido"}
+        </Button>
+      )}
     </div>
   );
 }

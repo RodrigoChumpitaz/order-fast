@@ -9,8 +9,12 @@ import { OrderStatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
 import { Pagination } from "@/components/ui/Pagination";
-import { formatCurrency, formatDateTime } from "@/lib/format";
-import type { OrderStatus, Table, UserProfile } from "@/types";
+import { Modal } from "@/components/ui/Modal";
+import { Select } from "@/components/ui/Select";
+import { formatCurrency, formatDateTime, PAYMENT_METHOD_LABEL } from "@/lib/format";
+import { apiErrorMessage } from "@/lib/api";
+import { useToastStore } from "@/stores/toastStore";
+import { PAYMENT_METHODS, type OrderAction, type OrderStatus, type PaymentMethod, type Table, type UserProfile } from "@/types";
 
 const FILTERS: { label: string; value: OrderStatus | undefined }[] = [
   { label: "Pendientes", value: "PENDING" },
@@ -28,6 +32,9 @@ export function StaffOrdersPage() {
   const [status, setStatus] = useState<OrderStatus | undefined>("PENDING");
   const [page, setPage] = useState(1);
   const [banner, setBanner] = useState<string | null>(null);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
+  const showToast = useToastStore((state) => state.showToast);
 
   const ordersQuery = useQuery({
     queryKey: ["staff-orders", status, page],
@@ -40,10 +47,24 @@ export function StaffOrdersPage() {
   }
 
   const mutation = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: Parameters<typeof transitionOrderStatus>[1] }) =>
-      transitionOrderStatus(id, action),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["staff-orders"] }),
+    mutationFn: ({ id, action, payment }: { id: string; action: OrderAction; payment?: PaymentMethod }) =>
+      transitionOrderStatus(id, action, payment),
+    onSuccess: () => {
+      setConfirmingId(null);
+      queryClient.invalidateQueries({ queryKey: ["staff-orders"] });
+    },
+    onError: (error) => showToast(apiErrorMessage(error), "error"),
   });
+
+  // RF18: al confirmar se registra cómo se cobró el pedido
+  function handleAction(id: string, action: OrderAction) {
+    if (action === "confirm") {
+      setPaymentMethod("CASH");
+      setConfirmingId(id);
+      return;
+    }
+    mutation.mutate({ id, action });
+  }
 
   useOrdersRealtime({
     onNewOrder: () => {
@@ -110,6 +131,7 @@ export function StaffOrdersPage() {
                 <th className="px-4 py-3 font-medium">Tipo</th>
                 <th className="px-4 py-3 font-medium">Cliente</th>
                 <th className="px-4 py-3 font-medium">Total</th>
+                <th className="px-4 py-3 font-medium">Pago</th>
                 <th className="px-4 py-3 font-medium">Estado</th>
                 <th className="px-4 py-3 font-medium text-right">Acciones</th>
               </tr>
@@ -139,6 +161,9 @@ export function StaffOrdersPage() {
                     </td>
                     <td className="px-4 py-3 text-muted">{who}</td>
                     <td className="px-4 py-3 font-semibold text-ink">{formatCurrency(order.total)}</td>
+                    <td className="px-4 py-3 text-muted">
+                      {order.payment?.method ? PAYMENT_METHOD_LABEL[order.payment.method] : "—"}
+                    </td>
                     <td className="px-4 py-3">
                       <OrderStatusBadge status={order.status} />
                     </td>
@@ -149,7 +174,7 @@ export function StaffOrdersPage() {
                             key={action}
                             variant={action === "cancel" ? "danger" : "primary"}
                             disabled={mutation.isPending}
-                            onClick={() => mutation.mutate({ id: order._id, action })}
+                            onClick={() => handleAction(order._id, action)}
                           >
                             {ORDER_ACTION_LABEL[action]}
                           </Button>
@@ -163,6 +188,28 @@ export function StaffOrdersPage() {
           </table>
         </div>
       )}
+
+      <Modal open={!!confirmingId} onClose={() => setConfirmingId(null)} title="Confirmar pedido">
+        <div className="flex flex-col gap-3">
+          <div>
+            <label className="mb-1 block text-sm font-medium text-ink">Método de pago</label>
+            <Select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}>
+              {PAYMENT_METHODS.map((method) => (
+                <option key={method} value={method}>
+                  {PAYMENT_METHOD_LABEL[method]}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <Button
+            className="w-full"
+            disabled={mutation.isPending}
+            onClick={() => confirmingId && mutation.mutate({ id: confirmingId, action: "confirm", payment: paymentMethod })}
+          >
+            {mutation.isPending ? "Confirmando..." : "Confirmar y registrar pago"}
+          </Button>
+        </div>
+      </Modal>
 
       {ordersQuery.data && (
         <Pagination

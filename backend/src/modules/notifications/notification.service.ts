@@ -1,5 +1,6 @@
 import { NotificationModel, type NotificationType } from "./notification.model";
 import { NotFoundError } from "../../shared/errors/AppError";
+import { isDuplicateKeyError } from "../../shared/utils/mongoErrors";
 
 export async function createNotification(
   userId: unknown,
@@ -29,4 +30,21 @@ export async function markAsRead(userId: unknown, id: string) {
 
 export async function markAllAsRead(userId: unknown) {
   await NotificationModel.updateMany({ user: userId, isRead: false }, { isRead: true });
+}
+
+// Idempotente: reintentar con el mismo id no duplica la notificación
+export async function createNotificationOnce(
+  id: string,
+  userId: unknown,
+  type: NotificationType,
+  title: string,
+  message: string,
+  orderId?: unknown,
+) {
+  try {
+    return await NotificationModel.create({ _id: id, user: userId, type, title, message, order: orderId ?? null });
+  } catch (error) {
+    if (isDuplicateKeyError(error)) return NotificationModel.findById(id);
+    throw error;
+  }
 }

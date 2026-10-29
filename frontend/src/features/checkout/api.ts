@@ -1,5 +1,5 @@
 import { api, type ApiSuccess } from "@/lib/api";
-import type { Order, OrderType } from "@/types";
+import type { OrderTracking, OrderType } from "@/types";
 
 export interface CreateOrderPayload {
   type: OrderType;
@@ -8,9 +8,14 @@ export interface CreateOrderPayload {
   notes?: string;
   guestName?: string;
   guestPhone?: string;
+  couponCode?: string;
 }
 
-export async function createOrder(payload: CreateOrderPayload): Promise<Order> {
-  const { data } = await api.post<ApiSuccess<Order>>("/orders", payload);
+export interface CreatedOrder extends OrderTracking {
+  guestAccessToken: string | null;
+}
+
+export async function createOrder(payload: CreateOrderPayload): Promise<CreatedOrder> {
+  const { data } = await api.post<ApiSuccess<CreatedOrder>>("/orders", payload);
   return data.data;
 }

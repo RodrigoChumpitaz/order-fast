@@ -4,6 +4,7 @@ import { useCartStore, cartItemCount } from "@/stores/cartStore";
 import { Button } from "@/components/ui/Button";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { ToastContainer } from "@/components/ui/ToastContainer";
+import { NotificationBell } from "@/features/notifications/NotificationBell";
 
 const NAV_LINK_CLASS = ({ isActive }: { isActive: boolean }) =>
   `text-sm font-medium transition-colors ${isActive ? "text-primary" : "text-muted hover:text-ink"}`;
@@ -20,11 +21,11 @@ export function AppShell() {
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-4">
           <Link to={mesa ? `/carta?mesa=${mesa}` : "/carta"} className="font-display text-xl font-bold text-ink">
             OrderFast
           </Link>
-          <nav className="flex items-center gap-5">
+          <nav className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <NavLink to={mesa ? `/carta?mesa=${mesa}` : "/carta"} className={NAV_LINK_CLASS}>
               Carta
             </NavLink>
@@ -35,6 +36,9 @@ export function AppShell() {
                 </NavLink>
                 <NavLink to="/staff/nuevo-pedido" className={NAV_LINK_CLASS}>
                   Nuevo pedido
+                </NavLink>
+                <NavLink to="/staff/resenas" className={NAV_LINK_CLASS}>
+                  Reseñas
                 </NavLink>
               </>
             )}
@@ -49,6 +53,12 @@ export function AppShell() {
                 <NavLink to="/admin/mesas" className={NAV_LINK_CLASS}>
                   Mesas
                 </NavLink>
+                <NavLink to="/admin/usuarios" className={NAV_LINK_CLASS}>
+                  Usuarios
+                </NavLink>
+                <NavLink to="/admin/fidelizacion" className={NAV_LINK_CLASS}>
+                  Fidelización
+                </NavLink>
               </>
             )}
             {!isStaff && (
@@ -56,6 +66,12 @@ export function AppShell() {
                 Carrito{count > 0 ? ` (${count})` : ""}
               </NavLink>
             )}
+            {profile?.role === "CUSTOMER" && (
+              <NavLink to="/mi-cuenta" className={NAV_LINK_CLASS}>
+                Mi cuenta
+              </NavLink>
+            )}
+            {profile && <NotificationBell />}
             {session ? (
               <Button variant="secondary" onClick={signOut}>
                 Salir

@@ -10,6 +10,11 @@ import { StaffNewOrderPage } from "@/features/staff/StaffNewOrderPage";
 import { CategoriesAdminPage } from "@/features/admin/CategoriesAdminPage";
 import { ProductsAdminPage } from "@/features/admin/ProductsAdminPage";
 import { TablesAdminPage } from "@/features/admin/TablesAdminPage";
+import { UsersAdminPage } from "@/features/admin/UsersAdminPage";
+import { LoyaltyAdminPage } from "@/features/admin/LoyaltyAdminPage";
+import { ReviewsAdminPage } from "@/features/admin/ReviewsAdminPage";
+import { AccountPage } from "@/features/account/AccountPage";
+import { NotificationsPage } from "@/features/notifications/NotificationsPage";
 import { RequireRole } from "@/auth/RequireRole";
 
 export function App() {
@@ -22,6 +27,46 @@ export function App() {
         <Route path="/checkout" element={<CheckoutPage />} />
         <Route path="/pedido/:id" element={<OrderTrackingPage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/mi-cuenta"
+          element={
+            <RequireRole roles={["CUSTOMER"]}>
+              <AccountPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/notificaciones"
+          element={
+            <RequireRole roles={["CUSTOMER", "STAFF", "ADMIN"]}>
+              <NotificationsPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/staff/resenas"
+          element={
+            <RequireRole roles={["STAFF", "ADMIN"]}>
+              <ReviewsAdminPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/admin/usuarios"
+          element={
+            <RequireRole roles={["ADMIN"]}>
+              <UsersAdminPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/admin/fidelizacion"
+          element={
+            <RequireRole roles={["ADMIN"]}>
+              <LoyaltyAdminPage />
+            </RequireRole>
+          }
+        />
         <Route
           path="/staff/pedidos"
           element={

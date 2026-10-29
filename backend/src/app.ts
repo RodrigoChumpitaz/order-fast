@@ -9,6 +9,7 @@ import { env } from "./config/env";
 import { logger } from "./config/logger";
 import { connectDB } from "./config/db";
 import { errorHandler, notFoundHandler } from "./shared/middlewares/errorHandler";
+import { apiRateLimit } from "./shared/middlewares/rateLimit";
 import { ok } from "./shared/utils/apiResponse";
 import { openApiDocument } from "./docs/openapi";
 import { categoryRouter } from "./modules/categories/category.routes";
@@ -18,8 +19,14 @@ import { tableRouter } from "./modules/tables/table.routes";
 import { orderRouter } from "./modules/orders/order.routes";
 import { loyaltyRouter } from "./modules/loyalty/loyalty.routes";
 import { notificationRouter } from "./modules/notifications/notification.routes";
+import { maintenanceRouter } from "./modules/maintenance/maintenance.routes";
+import { reviewRouter } from "./modules/reviews/review.routes";
+import { identityRouter } from "./modules/identity/identity.routes";
 
 export const app = express();
+
+// Vercel antepone un proxy: sin esto req.ip sería la IP del proxy y el límite sería global
+app.set("trust proxy", 1);
 
 app.use(async (_req, _res, next) => {
   try {
@@ -60,6 +67,7 @@ app.use(
   swaggerUi.setup(openApiDocument),
 );
 
+app.use("/api/v1", apiRateLimit);
 app.use("/api/v1/categories", categoryRouter);
 app.use("/api/v1/products", productRouter);
 app.use("/api/v1/users", userRouter);
@@ -67,6 +75,9 @@ app.use("/api/v1/tables", tableRouter);
 app.use("/api/v1/orders", orderRouter);
 app.use("/api/v1/loyalty", loyaltyRouter);
 app.use("/api/v1/notifications", notificationRouter);
+app.use("/api/v1/maintenance", maintenanceRouter);
+app.use("/api/v1/reviews", reviewRouter);
+app.use("/api/v1/identity", identityRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

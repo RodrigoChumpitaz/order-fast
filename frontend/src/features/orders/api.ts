@@ -1,8 +1,9 @@
 import { api, type ApiSuccess } from "@/lib/api";
-import type { Order, OrderAction, WaitEstimate } from "@/types";
+import { orderTokenHeaders } from "@/lib/orderAccess";
+import type { Order, OrderAction, OrderReview, OrderTracking, PaymentMethod, WaitEstimate } from "@/types";
 
-export async function fetchOrder(id: string): Promise<Order> {
-  const { data } = await api.get<ApiSuccess<Order>>(`/orders/${id}`);
+export async function fetchOrder(id: string): Promise<OrderTracking> {
+  const { data } = await api.get<ApiSuccess<OrderTracking>>(`/orders/${id}`, { headers: orderTokenHeaders(id) });
   return data.data;
 }
 
@@ -11,7 +12,22 @@ export async function fetchWaitEstimate(): Promise<WaitEstimate> {
   return data.data;
 }
 
-export async function transitionOrderStatus(id: string, action: OrderAction): Promise<Order> {
-  const { data } = await api.patch<ApiSuccess<Order>>(`/orders/${id}/status`, { action });
+export async function transitionOrderStatus(
+  id: string,
+  action: OrderAction,
+  paymentMethod?: PaymentMethod,
+): Promise<Order> {
+  const { data } = await api.patch<ApiSuccess<Order>>(
+    `/orders/${id}/status`,
+    { action, paymentMethod },
+    { headers: orderTokenHeaders(id) },
+  );
+  return data.data;
+}
+
+export async function reviewOrder(id: string, input: { rating: number; comment?: string }): Promise<OrderReview> {
+  const { data } = await api.post<ApiSuccess<OrderReview>>(`/orders/${id}/review`, input, {
+    headers: orderTokenHeaders(id),
+  });
   return data.data;
 }

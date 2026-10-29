@@ -13,6 +13,11 @@ export const list = asyncHandler(async (_req: Request, res: Response) => {
 });
 
 export const updateRole = asyncHandler(async (req: Request, res: Response) => {
-  const user = await userService.updateUserRole(req.params.id, req.body.role);
+  const user = await userService.updateUserRole(req.params.id, req.body.role, req.user!.id);
   ok(res, user, "Rol actualizado");
+});
+
+export const updateMe = asyncHandler(async (req: Request, res: Response) => {
+  const user = await userService.updateMe(req.user!, req.body);
+  ok(res, user, "Perfil actualizado");
 });

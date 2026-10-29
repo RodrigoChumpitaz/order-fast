@@ -1,5 +1,17 @@
 import { api, type ApiSuccess } from "@/lib/api";
-import type { Category, Product, Table, TableStatus } from "@/types";
+import type {
+  Category,
+  CouponTemplate,
+  DiscountType,
+  LoyaltyConfig,
+  PaginationMeta,
+  Product,
+  Review,
+  Role,
+  Table,
+  TableStatus,
+  UserProfile,
+} from "@/types";
 
 export interface CategoryInput {
   name: string;
@@ -71,4 +83,62 @@ export async function deleteTable(id: string): Promise<void> {
 export async function fetchTableQrObjectUrl(id: string): Promise<string> {
   const { data } = await api.get(`/tables/${id}/qr`, { responseType: "blob" });
   return URL.createObjectURL(data as Blob);
+}
+
+export async function fetchUsers(): Promise<UserProfile[]> {
+  const { data } = await api.get<ApiSuccess<UserProfile[]>>("/users");
+  return data.data;
+}
+
+export async function updateUserRole(id: string, role: Role): Promise<UserProfile> {
+  const { data } = await api.patch<ApiSuccess<UserProfile>>(`/users/${id}/role`, { role });
+  return data.data;
+}
+
+export async function fetchLoyaltyConfig(): Promise<LoyaltyConfig> {
+  const { data } = await api.get<ApiSuccess<LoyaltyConfig>>("/loyalty/config");
+  return data.data;
+}
+
+export async function updateLoyaltyConfig(input: LoyaltyConfig): Promise<LoyaltyConfig> {
+  const { data } = await api.patch<ApiSuccess<LoyaltyConfig>>("/loyalty/config", input);
+  return data.data;
+}
+
+export interface CouponTemplateInput {
+  name: string;
+  pointsCost: number;
+  discountType: DiscountType;
+  discountValue: number;
+  validityDays: number;
+}
+
+export async function createCouponTemplate(input: CouponTemplateInput): Promise<CouponTemplate> {
+  const { data } = await api.post<ApiSuccess<CouponTemplate>>("/loyalty/coupon-templates", input);
+  return data.data;
+}
+
+export async function updateCouponTemplate(id: string, input: Partial<CouponTemplateInput>): Promise<CouponTemplate> {
+  const { data } = await api.patch<ApiSuccess<CouponTemplate>>(`/loyalty/coupon-templates/${id}`, input);
+  return data.data;
+}
+
+export async function deleteCouponTemplate(id: string): Promise<void> {
+  await api.delete(`/loyalty/coupon-templates/${id}`);
+}
+
+export interface ReviewsResult {
+  reviews: Review[];
+  average: number | null;
+  meta: PaginationMeta;
+}
+
+export async function fetchReviews(page: number, limit: number): Promise<ReviewsResult> {
+  const { data } = await api.get<ApiSuccess<{ reviews: Review[]; average: number | null }>>("/reviews", {
+    params: { page, limit },
+  });
+  return {
+    ...data.data,
+    meta: data.meta ?? { page, limit, total: data.data.reviews.length, totalPages: 1 },
+  };
 }

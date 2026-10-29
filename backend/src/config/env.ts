@@ -18,6 +18,14 @@ const envSchema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
 
   AVERAGE_PREP_MINUTES: z.coerce.number().min(0).default(5),
+
+  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(10 * 60 * 1000),
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(1500),
+  ORDER_CREATE_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
+  DNI_LOOKUP_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
+
+  ORDER_PENDING_TIMEOUT_MINUTES: z.coerce.number().int().positive().default(30),
+  CRON_SECRET: z.string().min(16).optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

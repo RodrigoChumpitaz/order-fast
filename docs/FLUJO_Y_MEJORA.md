@@ -90,15 +90,17 @@
 
 ## 2. Flujo completo de un pedido, paso a paso
 
-1. **El cliente escanea el QR de su mesa** (o entra directo si es para llevar). El QR apunta a `{FRONTEND_URL}/mesa/{tableId}`; el frontend llama a `GET /tables/{id}` (público) para mostrar "Mesa 5" y confirmar que existe.
+1. **El cliente escanea el QR de su mesa** (o entra directo si es para llevar). El QR apunta a `{FRONTEND_URL}/carta?mesa={tableId}`; el frontend llama a `GET /tables/{id}` (público) para mostrar "Mesa 5" y confirmar que existe.
 2. **El cliente arma su pedido** viendo `GET /categories` y `GET /products` (ambos públicos, sin login).
 3. **Crea el pedido** con `POST /orders`:
-   - Si no tiene sesión iniciada, debe mandar `guestName` (y opcionalmente `guestPhone`).
+   - Si no tiene sesión iniciada, debe mandar `guestName` (y opcionalmente `guestPhone`). Puede autocompletar su nombre ingresando su DNI (`GET /identity/dni/{dni}`, hoy con un proveedor simulado).
    - Si tiene sesión, el pedido queda ligado a su `User` automáticamente.
    - Si manda un `couponCode` válido (solo posible logueado), el descuento se calcula y el cupón se marca `USED` — todo dentro de la misma transacción de Mongo que descuenta el stock y crea el pedido, para que no quede stock descontado sin pedido creado o viceversa.
    - Si es `DINE_IN`, la mesa pasa a `OCCUPIED`.
+   - Si es un invitado, la respuesta incluye `guestAccessToken`, una credencial que el frontend guarda en ese navegador y envía en el header `X-Order-Token` para ver o cancelar el pedido. Sin ella (por ejemplo, abriendo el enlace en incógnito) la API responde 404.
+   - El pedido recibe `expiresAt`: si nadie lo confirma antes, se cancela automáticamente y devuelve su stock.
 4. **El staff ve el pedido entrar** en `GET /orders?status=PENDING` (o recibe el aviso en tiempo real — ver sección 3) y lo va avanzando con `PATCH /orders/{id}/status`:
-   - `confirm` → `CONFIRMED`
+   - `confirm` → `CONFIRMED` — **aquí el staff registra el método de pago** (`paymentMethod`: efectivo, tarjeta, Yape o Plin).
    - `prepare` → `PREPARING`
    - `markReady` → `READY`
    - `deliver` → `DELIVERED` — **aquí se otorgan los puntos de fidelización** (si el pedido tiene cliente logueado): se calcula `floor(total × pointsPerCurrencyUnit)`, se inserta el movimiento en el ledger de `loyalty`, y se guarda en `order.pointsEarned`.
@@ -107,8 +109,9 @@
    - Si el pedido tiene cliente logueado, se crea una `Notification` para él.
    - Se dispara un broadcast a Supabase Realtime para que el panel de staff se entere al instante (sección 3).
    - Si la mesa ya no tiene más pedidos activos, vuelve a `FREE`.
-6. **Si se cancela** (`cancel`) antes de `DELIVERED`: el stock se reintegra automáticamente a los productos que sí lo controlan.
-7. **Si se reembolsa** (`refund`) un pedido que ya había otorgado puntos: esos puntos se revierten con un movimiento negativo en el ledger — **pero si el cliente ya se gastó esos puntos en un canje mientras tanto, el reembolso se bloquea** (422) para no dejar su saldo en negativo. Es una regla de negocio explícita, no un bug: protege contra que alguien gane puntos, los canjee por un cupón, y luego pida el reembolso del pedido original para quedarse con ambos.
+6. **Si se cancela** (`cancel`) antes de `DELIVERED`: el stock se reintegra automáticamente a los productos que sí lo controlan. Esto también ocurre cuando el pedido vence sin ser confirmado (cancelación automática con `actorType: SYSTEM`).
+7. **Después de la entrega**, el cliente o el invitado puede calificar su pedido (1 a 5 estrellas y un comentario) desde la página de seguimiento, una sola vez (`POST /orders/{id}/review`).
+8. **Si se reembolsa** (`refund`) un pedido que ya había otorgado puntos: esos puntos se revierten con un movimiento negativo en el ledger — **pero si el cliente ya se gastó esos puntos en un canje mientras tanto, el reembolso se bloquea** (422) para no dejar su saldo en negativo. Es una regla de negocio explícita, no un bug: protege contra que alguien gane puntos, los canjee por un cupón, y luego pida el reembolso del pedido original para quedarse con ambos.
 
 ## 3. La mejora: notificaciones en tiempo real + estimación de espera
 
@@ -127,7 +130,7 @@ OrderFast resuelve esto de verdad, sin la complejidad de infraestructura que el 
    POST {SUPABASE_URL}/realtime/v1/api/broadcast
    Body: { "messages": [{ "topic": "orders", "event": "new_order" | "order_status_changed", "payload": {...} }] }
    ```
-2. El **frontend del staff** (cuando se construya) abre una única conexión WebSocket **directo contra Supabase** (no contra nuestro backend) y se suscribe al topic `orders`:
+2. El **frontend** (panel del staff y página de seguimiento) abre una única conexión WebSocket **directo contra Supabase** (no contra nuestro backend) y se suscribe al topic `orders`:
    ```js
    supabase.channel('orders')
      .on('broadcast', { event: 'new_order' }, (msg) => { /* refrescar lista */ })
@@ -142,7 +145,9 @@ OrderFast resuelve esto de verdad, sin la complejidad de infraestructura que el 
 
 **Nunca** se manda el detalle completo del pedido (cliente, productos, montos) por ese canal, porque hoy es un canal público de Supabase Realtime (no tenemos una regla de autorización propia ahí, ya que nuestros roles `STAFF`/`ADMIN` viven en Mongo, no en el sistema de permisos de Supabase). El broadcast es solo un "aviso" — el frontend, al recibirlo, pide el detalle real a `GET /orders/{id}` o `GET /orders`, que sí están protegidos por nuestro propio sistema de roles.
 
-Si falla el envío del broadcast (ej. Supabase Realtime no responde), **no se rompe la respuesta al cliente**: la llamada está envuelta en un `try/catch` silencioso, igual que la creación de notificaciones — es un efecto secundario "best effort", nunca la fuente de verdad de los datos.
+Como el id del pedido viaja por ese canal público, **conocer el id no da acceso al pedido**: `GET /orders/{id}` exige ser personal, el cliente dueño o el invitado con su credencial.
+
+Si falla el envío del broadcast (ej. Supabase Realtime no responde), **no se rompe la respuesta al cliente**: el envío ocurre después de responder, con hasta 3 intentos. Si todos fallan, se registra el error y el evento queda en la colección `failedevents`, desde donde la tarea de mantenimiento programada lo reintenta. Lo mismo aplica a la creación de notificaciones, que usa un id fijo para no duplicarse al reintentar. Mientras tanto, el panel y el seguimiento siguen actualizándose con su consulta periódica.
 
 ### Bonus: estimación de tiempo de espera
 

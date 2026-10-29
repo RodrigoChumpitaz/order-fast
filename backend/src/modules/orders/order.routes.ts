@@ -1,13 +1,16 @@
 import { Router } from "express";
 import { optionalAuth, requireAuth, requireRole } from "../auth/auth.middleware";
 import { validate } from "../../shared/middlewares/validate";
+import { createOrderRateLimit } from "../../shared/middlewares/rateLimit";
 import { idParamSchema } from "../../shared/validation/common.schemas";
 import { createOrderSchema, listOrdersQuerySchema, updateOrderStatusSchema } from "./order.schemas";
 import * as orderController from "./order.controller";
+import { createReviewSchema } from "../reviews/review.schemas";
+import * as reviewController from "../reviews/review.controller";
 
 export const orderRouter = Router();
 
-orderRouter.post("/", optionalAuth, validate(createOrderSchema), orderController.create);
+orderRouter.post("/", optionalAuth, createOrderRateLimit, validate(createOrderSchema), orderController.create);
 
 orderRouter.get(
   "/",
@@ -19,7 +22,7 @@ orderRouter.get(
 
 orderRouter.get("/wait-estimate", orderController.waitEstimate);
 
-orderRouter.get("/:id", validate(idParamSchema, "params"), orderController.getById);
+orderRouter.get("/:id", optionalAuth, validate(idParamSchema, "params"), orderController.getById);
 
 orderRouter.patch(
   "/:id/status",
@@ -27,4 +30,12 @@ orderRouter.patch(
   validate(idParamSchema, "params"),
   validate(updateOrderStatusSchema),
   orderController.updateStatus,
+);
+
+orderRouter.post(
+  "/:id/review",
+  optionalAuth,
+  validate(idParamSchema, "params"),
+  validate(createReviewSchema),
+  reviewController.create,
 );

@@ -15,19 +15,22 @@ Proyecto universitario, adaptado del concepto original **MitrufelyWeb** (una tie
 ## Stack tecnológico
 
 - **Backend:** Express + TypeScript, desplegado en Vercel (Functions, detección zero-config de Express)
+- **Frontend:** React + TypeScript + Vite (TanStack Query, Zustand, Tailwind), desplegado en Vercel
 - **Base de datos:** MongoDB Atlas (free tier) + Mongoose
 - **Autenticación:** Supabase Auth (JWT firmado con ES256, verificado contra el JWKS del proyecto — sin backend propio de login/logout/refresh)
 - **Tiempo real:** Supabase Realtime (Broadcast) — ver [`docs/FLUJO_Y_MEJORA.md`](docs/FLUJO_Y_MEJORA.md)
 - **Documentación de API:** OpenAPI 3.0 servido con Swagger UI
 - **Validación:** Zod, con mensajes de error centralizados y en español
 - **QR:** generación de códigos QR por mesa con la librería `qrcode`
+- **Pruebas:** Jest + Supertest + `mongodb-memory-server` en el backend (unitarias e integración de API); Vitest en el frontend. Ambas suites corren en GitHub Actions
 
 ## Estructura del repo
 
 ```
 OrderFast/
-├── backend/        # API Express + TypeScript (este documento cubre todo lo que hay aquí)
-└── frontend/        # (pendiente — el equipo de frontend lo agrega en esta carpeta)
+├── backend/         # API Express + TypeScript (este documento cubre principalmente el backend)
+├── frontend/        # Aplicación web React: carta, carrito, checkout, seguimiento, mi cuenta, notificaciones, panel de staff y administración
+└── .github/         # CI de backend y frontend, health check y mantenimiento programado de pedidos
 ```
 
 ---
@@ -44,6 +47,15 @@ npm run dev
 
 El servidor queda en `http://localhost:4000`, con Swagger en `http://localhost:4000/api/docs`.
 
+Frontend:
+
+```bash
+cd frontend
+npm install
+cp .env.example .env
+npm run dev
+```
+
 ### Variables de entorno (`backend/.env`)
 
 | Variable | Obligatoria | Descripción |
@@ -57,6 +69,12 @@ El servidor queda en `http://localhost:4000`, con Swagger en `http://localhost:4
 | `SUPABASE_ANON_KEY` | **Sí** | Publishable key de Supabase (pública, segura de compartir) |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Sí** | Secret key de Supabase (solo backend, nunca compartir) |
 | `AVERAGE_PREP_MINUTES` | No (default `5`) | Minutos promedio de preparación por pedido, usado en `/orders/wait-estimate` |
+| `RATE_LIMIT_WINDOW_MS` | No (default `600000`) | Ventana del límite de solicitudes, en milisegundos |
+| `RATE_LIMIT_MAX` | No (default `1500`) | Máximo de solicitudes por IP a la API dentro de la ventana. Es holgado porque los comensales en el wifi del local comparten IP |
+| `ORDER_CREATE_RATE_LIMIT_MAX` | No (default `30`) | Máximo de pedidos creados por IP (o por cliente con sesión) dentro de la ventana. El personal está exento |
+| `ORDER_PENDING_TIMEOUT_MINUTES` | No (default `30`) | Minutos que un pedido puede seguir `PENDING` antes de cancelarse automáticamente |
+| `DNI_LOOKUP_RATE_LIMIT_MAX` | No (default `10`) | Consultas de DNI por IP dentro de la ventana |
+| `CRON_SECRET` | Para el mantenimiento | Secreto (mín. 16 caracteres) que protege `POST /maintenance/run`. Debe coincidir con el secret `CRON_SECRET` del repositorio en GitHub |
 
 ### Scripts disponibles
 
@@ -65,6 +83,7 @@ El servidor queda en `http://localhost:4000`, con Swagger en `http://localhost:4
 | `npm run dev` | Levanta el servidor local con recarga automática |
 | `npm run build` | Compila TypeScript (`tsc`) |
 | `npm run typecheck` | Solo valida tipos, sin generar archivos |
+| `npm test` | Pruebas unitarias y de integración (Jest). Las de integración levantan un MongoDB en memoria; la primera vez descargan el binario |
 | `npm run promote-user -- <email> <ROL>` | Sube el rol de un usuario ya logueado a `CUSTOMER`/`STAFF`/`ADMIN`. Necesario para crear el primer `ADMIN` del sistema |
 | `npm run get-token -- <email> <password>` | Genera un `access_token` de Supabase para pegar en el botón "Authorize" de Swagger, sin usar el SDK ni escribir código |
 
@@ -98,7 +117,13 @@ No expone rutas propias. Verifica el JWT de Supabase (firmado ES256) contra el J
 - `requireRole(...roles)`: exige uno de los roles indicados.
 
 ### `users` — Perfiles y roles
-CRUD mínimo sobre el perfil reflejado en Mongo. Un `ADMIN` puede listar usuarios y cambiar el rol de cualquiera.
+CRUD mínimo sobre el perfil reflejado en Mongo. Cada usuario puede actualizar su nombre y teléfono. Un `ADMIN` puede listar usuarios y cambiar el rol de cualquiera excepto el suyo (para no quedarse sin acceso), desde la pantalla **Usuarios** del frontend.
+
+### `reviews` — Reseñas y calificación (RF20)
+El cliente dueño o el invitado con su credencial califica (1 a 5 estrellas y comentario opcional) un pedido `DELIVERED`, una sola vez. El personal ve todas las reseñas y el promedio en la pantalla **Reseñas**.
+
+### `identity` — Consulta de DNI (RF12)
+`GET /identity/dni/{dni}` devuelve el nombre de la persona para autocompletar el checkout del invitado o el perfil del cliente. La consulta la hace siempre el backend. **Por ahora usa un proveedor simulado** (no hay API contratada): los DNIs de prueba son `12345678`, `45678912`, `70123456` y `87654321`; `99999999` simula una caída del proveedor (502). Para conectar el servicio real basta con implementar la interfaz `DniProvider` (`backend/src/modules/identity/dni.provider.ts`). Tiene un límite de consultas por IP para evitar la enumeración de documentos.
 
 ### `categories` — Categorías del menú
 CRUD con slug automático y soft delete. Lectura **pública** (sin login) para que cualquiera pueda ver la carta escaneando el QR de una mesa. El campo `order` define el orden manual de aparición en el menú.
@@ -107,7 +132,7 @@ CRUD con slug automático y soft delete. Lectura **pública** (sin login) para q
 CRUD con soft delete. Lectura pública. Incluye control de stock **opcional** (`stock: null` = sin límite, ej. una bebida que siempre se puede preparar) y un endpoint dedicado para marcar disponibilidad rápida ("se acabó el producto X") sin tocar el resto de sus datos.
 
 ### `tables` — Mesas
-CRUD de mesas (solo `ADMIN`). Cada mesa tiene un estado `FREE`/`OCCUPIED` que se actualiza automáticamente según haya o no pedidos activos sobre ella. Lectura por id **pública** (necesaria para que el QR funcione sin login) y un endpoint que genera el **QR en PNG** apuntando a `{FRONTEND_URL}/mesa/{id}`.
+CRUD de mesas (solo `ADMIN`). Cada mesa tiene un estado `FREE`/`OCCUPIED` que se actualiza automáticamente según haya o no pedidos activos sobre ella. Lectura por id **pública** (necesaria para que el QR funcione sin login) y un endpoint que genera el **QR en PNG** apuntando a `{FRONTEND_URL}/carta?mesa={id}`.
 
 ### `orders` — Pedidos (el módulo central)
 Creación de pedidos con o sin sesión iniciada (exige `guestName` si no hay login), cálculo de subtotal/descuento/total, aplicación opcional de un cupón, control transaccional de stock, y una **máquina de estados finita (FSM)** para el ciclo de vida:
@@ -120,7 +145,22 @@ CANCELLED ─────┴────────────┘
 REFUNDED ← (también desde DELIVERED)
 ```
 
+**Método de pago (RF18).** Al confirmar un pedido (`action: confirm`) el staff debe enviar `paymentMethod` (`CASH`, `CARD`, `YAPE` o `PLIN`). Se guarda en `order.payment` junto con la fecha y quién lo registró. No se almacenan datos de tarjeta.
+
 Todo el avance de estado pasa por **un solo endpoint** (`PATCH /orders/{id}/status`) con la acción en el body, no una ruta por transición. Ver detalle de permisos por acción en la tabla de endpoints más abajo, y el flujo completo en [`docs/FLUJO_Y_MEJORA.md`](docs/FLUJO_Y_MEJORA.md).
+
+**Acceso a un pedido.** El id del pedido no es una autorización. Solo pueden consultar o cancelar un pedido:
+- el personal (`STAFF`/`ADMIN`), que recibe el pedido completo;
+- el cliente autenticado dueño del pedido;
+- el invitado que presente la credencial `guestAccessToken` en el header `X-Order-Token`. El backend genera esa credencial aleatoria al crear el pedido, la devuelve **una sola vez** y guarda solo su hash SHA-256. El frontend la guarda en el `localStorage` del navegador donde se hizo el pedido, así que el enlace `/pedido/{id}` abierto en otro navegador o en incógnito no muestra nada.
+
+Cualquier otro caso recibe `404` sin revelar si el pedido existe. El cliente y el invitado reciben una vista mínima (sin datos del cliente ni internos) con `Cache-Control: no-store`. Los pedidos creados antes de este cambio no tienen credencial: sus invitados ya no pueden consultarlos por enlace y deben pedir ayuda al personal.
+
+**Vencimiento (RF19).** Al crearse, cada pedido recibe `expiresAt = ahora + ORDER_PENDING_TIMEOUT_MINUTES`. Si sigue `PENDING` al vencer, se cancela con `actorType: SYSTEM`, se devuelve su stock y se libera la mesa. Lo ejecuta `POST /maintenance/run`, que el workflow **Order Maintenance** llama cada 10 minutos. Además, el listado del personal (`GET /orders`) vence los pedidos atrasados antes de responder, por si GitHub demora la ejecución programada.
+
+**Avisos y notificaciones.** El broadcast de Supabase Realtime y la notificación al cliente se envían después de responder, con hasta 3 intentos. Si todos fallan, el error se registra en el log (id del pedido y tipo de evento) y el evento queda en la colección `failedevents`. El mantenimiento programado lo reintenta (máximo 5 intentos) sin duplicar notificaciones.
+
+**Límites de uso.** Toda la API tiene un límite de solicitudes por IP y la creación de pedidos uno más estricto (`429 Demasiadas solicitudes`). El contador se guarda en MongoDB (colección `rate_limits`, con TTL) para que funcione entre las instancias serverless de Vercel. Cada pedido acepta como máximo 30 productos distintos y 50 unidades por producto.
 
 ### `loyalty` — Fidelización (puntos y cupones)
 - Configuración de la tasa de conversión (`pointsPerCurrencyUnit`, cuántos puntos se ganan por unidad monetaria gastada).
@@ -190,7 +230,10 @@ Feed de notificaciones por usuario (no hay notificaciones "para todo el staff" �
 | `pointsEarned` | number | Puntos otorgados al cliente cuando el pedido llegó a `DELIVERED` |
 | `status` | ver FSM arriba | Estado actual |
 | `statusHistory` | `OrderHistoryEntry[]` | Auditoría de cada cambio de estado |
-| `notes` | string | Notas del cliente al crear el pedido |
+| `notes` | string | Notas del cliente al crear el pedido (máx. 300 caracteres) |
+| `guestAccessTokenHash` | string \| `null` | Hash SHA-256 de la credencial del invitado. Nunca se devuelve en las respuestas |
+| `expiresAt` | Date \| `null` | Fecha límite para atender el pedido mientras está `PENDING` |
+| `payment` | `{ method, registeredAt, registeredBy }` | Método de pago (`CASH`/`CARD`/`YAPE`/`PLIN`) registrado por el staff al confirmar |
 
 **`OrderItem`** (snapshot del producto al momento de la compra, no cambia si el producto cambia después):
 | Campo | Tipo | Descripción |
@@ -207,7 +250,8 @@ Feed de notificaciones por usuario (no hay notificaciones "para todo el staff" �
 | `status` | string | Estado al que se transicionó |
 | `date` | Date | Cuándo ocurrió |
 | `comment` | string | Comentario opcional de quien hizo la transición |
-| `updatedBy` | ObjectId → `User` \| `null` | Quién la ejecutó (`null` si fue un invitado) |
+| `updatedBy` | ObjectId → `User` \| `null` | Quién la ejecutó (`null` si fue un invitado o el sistema) |
+| `actorType` | `ADMIN` \| `STAFF` \| `CUSTOMER` \| `GUEST` \| `SYSTEM` | Tipo de actor que hizo el cambio |
 
 ### `CouponTemplate` (recompensa canjeable)
 | Campo | Tipo | Descripción |
@@ -244,6 +288,15 @@ Feed de notificaciones por usuario (no hay notificaciones "para todo el staff" �
 | Campo | Tipo | Descripción |
 |---|---|---|
 | `pointsPerCurrencyUnit` | number | Puntos otorgados por cada unidad monetaria del `total` del pedido (default `1`) |
+
+### `Review` (reseña)
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `order` | ObjectId → `Order` | Pedido calificado (único: una reseña por pedido) |
+| `customer` | ObjectId → `User` \| `null` | Cliente dueño, o `null` si fue un invitado |
+| `guestName` | string | Nombre del invitado, si aplica |
+| `rating` | number | Calificación de 1 a 5 |
+| `comment` | string | Comentario opcional (máx. 500 caracteres) |
 
 ### `Notification`
 | Campo | Tipo | Descripción |
@@ -290,6 +343,7 @@ Todos bajo el prefijo `/api/v1`, salvo `/health` y `/api/docs`. Formato de respu
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
 | GET | `/users/me` | Cualquier autenticado | Perfil propio |
+| PATCH | `/users/me` | Cualquier autenticado | Actualizar nombre y teléfono propios |
 | GET | `/users` | ADMIN | Listar todos los usuarios |
 | PATCH | `/users/{id}/role` | ADMIN | Cambiar el rol de un usuario |
 
@@ -306,22 +360,23 @@ Todos bajo el prefijo `/api/v1`, salvo `/health` y `/api/docs`. Formato de respu
 ### Pedidos (`/orders`)
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| POST | `/orders` | Opcional | Crear pedido (con o sin sesión) |
+| POST | `/orders` | Opcional | Crear pedido (con o sin sesión). A los invitados les devuelve `guestAccessToken` |
 | GET | `/orders` | STAFF o ADMIN | Listar pedidos (`?status=<estado>` opcional) |
 | GET | `/orders/wait-estimate` | Pública | Estimación de tiempo de espera actual |
-| GET | `/orders/{id}` | Pública | Obtener un pedido (seguimiento, incluso de invitados) |
+| GET | `/orders/{id}` | STAFF/ADMIN, cliente dueño o invitado con `X-Order-Token` | Obtener un pedido |
 | PATCH | `/orders/{id}/status` | Depende de la `action` (ver abajo) | Único endpoint para toda la FSM |
+| POST | `/orders/{id}/review` | Cliente dueño o invitado con `X-Order-Token` | Calificar un pedido entregado |
 
 Permisos por `action` en `PATCH /orders/{id}/status`:
 
 | `action` | Transición | Quién puede |
 |---|---|---|
-| `confirm` | `PENDING → CONFIRMED` | STAFF o ADMIN |
+| `confirm` | `PENDING → CONFIRMED` (exige `paymentMethod`) | STAFF o ADMIN |
 | `prepare` | `CONFIRMED → PREPARING` | STAFF o ADMIN |
 | `markReady` | `PREPARING → READY` | STAFF o ADMIN |
 | `deliver` | `READY → DELIVERED` (otorga puntos) | STAFF o ADMIN |
 | `refund` | `DELIVERED`/`CANCELLED → REFUNDED` (revierte puntos) | Solo ADMIN |
-| `cancel` | `PENDING`/`CONFIRMED`/`PREPARING → CANCELLED` | STAFF/ADMIN en cualquiera de esos 3 estados; el dueño autenticado o un invitado **solo** mientras sigue `PENDING` |
+| `cancel` | `PENDING`/`CONFIRMED`/`PREPARING → CANCELLED` | STAFF/ADMIN en cualquiera de esos 3 estados; el dueño autenticado o el invitado con `X-Order-Token` válido **solo** mientras sigue `PENDING` |
 
 ### Fidelización (`/loyalty`)
 | Método | Ruta | Auth | Descripción |
@@ -345,6 +400,21 @@ Permisos por `action` en `PATCH /orders/{id}/status`:
 | GET | `/notifications/me/unread-count` | Cualquier autenticado | Cantidad de no leídas (para la campanita) |
 | PATCH | `/notifications/{id}/read` | Cualquier autenticado | Marcar una como leída |
 | PATCH | `/notifications/read-all` | Cualquier autenticado | Marcar todas como leídas |
+
+### Reseñas (`/reviews`)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| GET | `/reviews` | STAFF o ADMIN | Listar reseñas con el promedio |
+
+### Identidad (`/identity`)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| GET | `/identity/dni/{dni}` | Pública (con límite por IP) | Consultar nombre por DNI (proveedor simulado) |
+
+### Mantenimiento (`/maintenance`)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| POST | `/maintenance/run` | `Authorization: Bearer <CRON_SECRET>` | Cancela pedidos vencidos y reintenta eventos fallidos |
 
 ---
 

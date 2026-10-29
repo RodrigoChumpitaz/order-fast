@@ -1,0 +1,21 @@
+name: Order Maintenance
+
+# Cancela pedidos PENDING vencidos (RF19) y reintenta eventos de pedidos que fallaron.
+# GitHub puede retrasar las ejecuciones programadas unos minutos; el panel del personal
+# también vence los pedidos al consultarlos, así que el retraso no deja pedidos vencidos visibles.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ejecutar mantenimiento en el backend desplegado
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          response=$(curl -sf -X POST https://orderfast-backend.vercel.app/api/v1/maintenance/run \
+            -H "Authorization: Bearer $CRON_SECRET")
+          echo "Respuesta: $response"

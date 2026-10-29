@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { useCartStore, cartSubtotal } from "@/stores/cartStore";
-import { formatCurrency } from "@/lib/format";
+import { estimateDiscount, formatCurrency, formatDiscount, toTitleCase } from "@/lib/format";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { api, apiErrorMessage, type ApiSuccess } from "@/lib/api";
@@ -12,12 +12,18 @@ import { createOrder } from "./api";
 import { fetchWaitEstimate } from "@/features/orders/api";
 import { Clock } from "lucide-react";
 import { useToastStore } from "@/stores/toastStore";
+import { saveOrderToken } from "@/lib/orderAccess";
+import { Select } from "@/components/ui/Select";
+import { DniLookup } from "@/features/identity/DniLookup";
+import { fetchMyCoupons } from "@/features/account/api";
 
 export function CheckoutPage() {
   const [searchParams] = useSearchParams();
   const mesa = searchParams.get("mesa");
   const navigate = useNavigate();
-  const { session } = useAuth();
+  const queryClient = useQueryClient();
+  const { session, profile } = useAuth();
+  const isCustomer = !!session && profile?.role === "CUSTOMER";
 
   const lines = useCartStore((state) => state.lines);
   const clearCart = useCartStore((state) => state.clear);
@@ -28,6 +34,12 @@ export function CheckoutPage() {
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [notes, setNotes] = useState("");
+  const [couponCode, setCouponCode] = useState("");
+
+  const couponsQuery = useQuery({ queryKey: ["my-coupons"], queryFn: fetchMyCoupons, enabled: isCustomer });
+  const availableCoupons = (couponsQuery.data ?? []).filter((coupon) => coupon.status === "AVAILABLE");
+  const selectedCoupon = availableCoupons.find((coupon) => coupon.uniqueCode === couponCode);
+  const discount = selectedCoupon ? estimateDiscount(subtotal, selectedCoupon.template) : 0;
 
   const tableQuery = useQuery({
     queryKey: ["table", mesa],
@@ -47,7 +59,9 @@ export function CheckoutPage() {
   const mutation = useMutation({
     mutationFn: createOrder,
     onSuccess: (order) => {
+      if (order.guestAccessToken) saveOrderToken(order._id, order.guestAccessToken);
       clearCart();
+      if (couponCode) queryClient.invalidateQueries({ queryKey: ["my-coupons"] });
       navigate(`/pedido/${order._id}`);
     },
     onError: (error) => showToast(apiErrorMessage(error), "error"),
@@ -66,6 +80,7 @@ export function CheckoutPage() {
       notes: notes || undefined,
       guestName: session ? undefined : guestName,
       guestPhone: session ? undefined : guestPhone || undefined,
+      couponCode: isCustomer && couponCode ? couponCode : undefined,
     });
   }
 
@@ -91,14 +106,21 @@ export function CheckoutPage() {
             </div>
           ))}
         </div>
+        {discount > 0 && (
+          <div className="mt-3 flex justify-between border-t border-border pt-3 text-sm text-muted">
+            <span>Descuento ({selectedCoupon?.template.name})</span>
+            <span>−{formatCurrency(discount)}</span>
+          </div>
+        )}
         <div className="mt-3 flex justify-between border-t border-border pt-3 font-semibold text-ink">
           <span>Total</span>
-          <span>{formatCurrency(subtotal)}</span>
+          <span>{formatCurrency(subtotal - discount)}</span>
         </div>
       </div>
 
       {!session && (
         <div className="flex flex-col gap-3">
+          <DniLookup onFound={(record) => setGuestName(toTitleCase(record.fullName))} />
           <div>
             <label className="mb-1 block text-sm font-medium text-ink">Nombre</label>
             <Input value={guestName} onChange={(e) => setGuestName(e.target.value)} placeholder="Tu nombre" />
@@ -114,6 +136,20 @@ export function CheckoutPage() {
               placeholder="999999999"
             />
           </div>
+        </div>
+      )}
+
+      {isCustomer && availableCoupons.length > 0 && (
+        <div>
+          <label className="mb-1 block text-sm font-medium text-ink">Cupón de descuento</label>
+          <Select value={couponCode} onChange={(e) => setCouponCode(e.target.value)}>
+            <option value="">Sin cupón</option>
+            {availableCoupons.map((coupon) => (
+              <option key={coupon._id} value={coupon.uniqueCode}>
+                {coupon.template.name} · {formatDiscount(coupon.template)}
+              </option>
+            ))}
+          </Select>
         </div>
       )}
 
