@@ -40,7 +40,7 @@ export function LoginPage() {
       const { data, error } =
         mode === "signIn"
           ? await supabase.auth.signInWithPassword({ email, password })
-          : await supabase.auth.signUp({ email, password });
+          : await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin } });
       if (error) {
         setErrorMessage(AUTH_ERRORS[error.code ?? ""] ?? error.message);
         return;
