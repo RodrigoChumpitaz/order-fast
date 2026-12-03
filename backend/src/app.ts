@@ -19,6 +19,7 @@ import { userRouter } from "./modules/users/user.routes";
 import { tableRouter } from "./modules/tables/table.routes";
 import { orderRouter } from "./modules/orders/order.routes";
 import { loyaltyRouter } from "./modules/loyalty/loyalty.routes";
+import { reportRouter } from "./modules/reports/report.routes";
 import { notificationRouter } from "./modules/notifications/notification.routes";
 import { maintenanceRouter } from "./modules/maintenance/maintenance.routes";
 import { reviewRouter } from "./modules/reviews/review.routes";
@@ -89,6 +90,7 @@ app.use("/api/v1/notifications", notificationRouter);
 app.use("/api/v1/maintenance", maintenanceRouter);
 app.use("/api/v1/reviews", reviewRouter);
 app.use("/api/v1/identity", identityRouter);
+app.use("/api/v1/reports", reportRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

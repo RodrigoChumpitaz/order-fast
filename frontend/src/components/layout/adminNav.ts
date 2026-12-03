@@ -1,4 +1,6 @@
 import {
+  ChartColumn,
+  LayoutDashboard,
   Armchair,
   BookOpen,
   ClipboardList,
@@ -25,6 +27,14 @@ export interface AdminNavGroup {
 }
 
 export const ADMIN_NAV: AdminNavGroup[] = [
+  {
+    title: "General",
+    roles: ["ADMIN"],
+    items: [
+      { to: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
+      { to: "/admin/reportes", label: "Reportes", icon: ChartColumn },
+    ],
+  },
   {
     title: "Operación",
     roles: ["STAFF", "ADMIN"],
@@ -61,6 +71,11 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [{ to: "/carta", label: "Ver carta", icon: BookOpen }],
   },
 ];
+
+/** Pantalla inicial de cada rol del panel */
+export function panelHome(role: Role): string {
+  return role === "ADMIN" ? "/admin/dashboard" : "/staff/pedidos";
+}
 
 export const ROLE_LABELS: Record<Role, string> = {
   ADMIN: "Administrador",

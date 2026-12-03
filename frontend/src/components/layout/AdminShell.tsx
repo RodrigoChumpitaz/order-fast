@@ -7,7 +7,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { useThemeStore } from "@/stores/themeStore";
 import { ToastContainer } from "@/components/ui/ToastContainer";
 import { fetchUnreadCount } from "@/features/notifications/api";
-import { ADMIN_NAV, ROLE_LABELS } from "./adminNav";
+import { ADMIN_NAV, panelHome, ROLE_LABELS } from "./adminNav";
 
 const COLLAPSED_KEY = "orderfast-sidebar-collapsed";
 
@@ -160,6 +160,8 @@ export function AdminShell() {
   const mobileOpen = mobileOpenAt === pathname;
   const setMobileOpen = (open: boolean) => setMobileOpenAt(open ? pathname : null);
   const unread = useUnreadCount();
+  const { profile } = useAuth();
+  const home = profile ? panelHome(profile.role) : "/staff/pedidos";
 
   function toggleCollapsed() {
     setCollapsed((prev) => {
@@ -195,7 +197,7 @@ export function AdminShell() {
       >
         <div className={clsx("flex h-16 items-center border-b border-border px-3", collapsed ? "justify-center" : "justify-between")}>
           {!collapsed && (
-            <Link to="/staff/pedidos" className="px-3 font-display text-xl font-bold text-ink">
+            <Link to={home} className="px-3 font-display text-xl font-bold text-ink">
               OrderFast
             </Link>
           )}
@@ -224,7 +226,7 @@ export function AdminShell() {
           <Menu size={22} />
           {unread > 0 && <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-surface" />}
         </button>
-        <Link to="/staff/pedidos" className="font-display text-lg font-bold text-ink">
+        <Link to={home} className="font-display text-lg font-bold text-ink">
           OrderFast
         </Link>
         <span className="w-10" aria-hidden />

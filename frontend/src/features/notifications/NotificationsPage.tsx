@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { CheckCheck } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
@@ -23,11 +24,14 @@ export function NotificationsPage() {
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6">
-      <div className="flex items-center justify-between">
-        <h1 className="font-display text-2xl font-bold text-ink">Notificaciones</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="min-w-0 font-display text-2xl font-bold text-ink">Notificaciones</h1>
         {hasUnread && (
-          <Button variant="secondary" onClick={() => markAll.mutate()} disabled={markAll.isPending}>
-            Marcar todas como leídas
+          // En móvil el texto corto evita que choque con el título
+          <Button variant="secondary" onClick={() => markAll.mutate()} disabled={markAll.isPending} className="shrink-0 px-3">
+            <CheckCheck size={16} aria-hidden />
+            <span className="sm:hidden">Marcar leídas</span>
+            <span className="hidden sm:inline">Marcar todas como leídas</span>
           </Button>
         )}
       </div>
@@ -63,7 +67,12 @@ export function NotificationsPage() {
               </div>
             </div>
             {!notification.isRead && (
-              <Button variant="ghost" onClick={() => markOne.mutate(notification._id)} disabled={markOne.isPending}>
+              <Button
+                variant="ghost"
+                onClick={() => markOne.mutate(notification._id)}
+                disabled={markOne.isPending}
+                className="shrink-0 whitespace-nowrap px-2 text-primary"
+              >
                 Marcar leída
               </Button>
             )}

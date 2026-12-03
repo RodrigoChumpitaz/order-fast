@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { panelHome } from "@/components/layout/adminNav";
 import { PrivacyLink } from "@/features/legal/PrivacyLink";
 
 // Supabase responde en inglés; se traducen los errores que un cliente puede encontrarse
@@ -53,7 +54,7 @@ export function LoginPage() {
       }
       const profile = await refreshProfile();
       // El personal entra directo al panel; los clientes, a la carta
-      navigate(profile?.role === "STAFF" || profile?.role === "ADMIN" ? "/staff/pedidos" : "/carta");
+      navigate(profile?.role === "STAFF" || profile?.role === "ADMIN" ? panelHome(profile.role) : "/carta");
     } finally {
       setLoading(false);
     }

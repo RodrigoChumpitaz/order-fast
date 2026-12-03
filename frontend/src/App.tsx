@@ -1,3 +1,4 @@
+import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
 import { MenuPage } from "@/features/catalog/MenuPage";
@@ -17,6 +18,27 @@ import { AccountPage } from "@/features/account/AccountPage";
 import { NotificationsPage } from "@/features/notifications/NotificationsPage";
 import { PrivacyPage } from "@/features/legal/PrivacyPage";
 import { RequireRole } from "@/auth/RequireRole";
+import { Spinner } from "@/components/ui/Spinner";
+
+// Los reportes cargan aparte: la librería de gráficos solo se descarga al entrar a ellos
+const DashboardPage = lazy(() => import("@/features/reports/DashboardPage").then((m) => ({ default: m.DashboardPage })));
+const ReportsPage = lazy(() => import("@/features/reports/ReportsPage").then((m) => ({ default: m.ReportsPage })));
+
+function AdminOnly({ children }: { children: ReactNode }) {
+  return (
+    <RequireRole roles={["ADMIN"]}>
+      <Suspense
+        fallback={
+          <div className="flex justify-center py-24">
+            <Spinner />
+          </div>
+        }
+      >
+        {children}
+      </Suspense>
+    </RequireRole>
+  );
+}
 
 export function App() {
   return (
@@ -51,6 +73,22 @@ export function App() {
             <RequireRole roles={["STAFF", "ADMIN"]}>
               <ReviewsAdminPage />
             </RequireRole>
+          }
+        />
+        <Route
+          path="/admin/dashboard"
+          element={
+            <AdminOnly>
+              <DashboardPage />
+            </AdminOnly>
+          }
+        />
+        <Route
+          path="/admin/reportes"
+          element={
+            <AdminOnly>
+              <ReportsPage />
+            </AdminOnly>
           }
         />
         <Route
