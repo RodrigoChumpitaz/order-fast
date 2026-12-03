@@ -14,6 +14,7 @@ import { dispatchOrderEvent, notificationEvent } from "./order.events";
 import { env } from "../../config/env";
 import { logger } from "../../config/logger";
 import { isWriteConflictError } from "../../shared/utils/mongoErrors";
+import { runTransaction } from "../../shared/utils/transaction";
 
 interface CreateOrderItemInput {
   product: string;
@@ -122,10 +123,8 @@ export async function createOrder(input: CreateOrderInput, user?: UserDoc) {
   const total = round2(subtotal - discount);
   const guestAccess = isCustomerSelfOrder ? null : generateAccessToken();
 
-  const session = await mongoose.startSession();
-  try {
-    session.startTransaction();
-
+  // Se reintenta sola si otro pedido toca el mismo producto o cupón a la vez (conflicto pasajero)
+  const order = await runTransaction(async (session) => {
     for (const item of items) {
       const product = productMap.get(item.product.toString());
       if (product && product.stock !== null && product.stock !== undefined) {
@@ -138,7 +137,7 @@ export async function createOrder(input: CreateOrderInput, user?: UserDoc) {
       }
     }
 
-    const [order] = await OrderModel.create(
+    const [created] = await OrderModel.create(
       [
         {
           customer: isCustomerSelfOrder ? user!._id : null,
@@ -168,33 +167,30 @@ export async function createOrder(input: CreateOrderInput, user?: UserDoc) {
       { session },
     );
 
+    // El cupón se marca usado solo si sigue disponible: dos pedidos simultáneos no pueden usarlo a la vez
     if (coupon) {
-      coupon.status = "USED";
-      coupon.usedAt = new Date();
-      coupon.usedInOrder = order._id;
-      await coupon.save({ session });
+      const claimed = await CouponModel.findOneAndUpdate(
+        { _id: coupon._id, status: "AVAILABLE", expiresAt: { $gt: new Date() } },
+        { $set: { status: "USED", usedAt: new Date(), usedInOrder: created._id } },
+        { session, new: true },
+      );
+      if (!claimed) throw new BusinessRuleError("Cupón no válido o expirado.");
     }
 
     if (table) {
-      table.status = "OCCUPIED";
-      await table.save({ session });
+      await TableModel.updateOne({ _id: table._id }, { status: "OCCUPIED" }, { session });
     }
 
-    await session.commitTransaction();
+    return created;
+  });
 
-    dispatchOrderEvent({
-      type: "REALTIME_BROADCAST",
-      orderId: order._id.toString(),
-      payload: { event: "new_order", data: { orderId: order._id.toString(), type: order.type } },
-    });
+  dispatchOrderEvent({
+    type: "REALTIME_BROADCAST",
+    orderId: order._id.toString(),
+    payload: { event: "new_order", data: { orderId: order._id.toString(), type: order.type } },
+  });
 
-    return { order, guestAccessToken: guestAccess?.token ?? null };
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
-  }
+  return { order, guestAccessToken: guestAccess?.token ?? null };
 }
 
 export async function listOrders(filters: { status?: OrderStatus; page?: number; limit?: number }) {
@@ -296,10 +292,8 @@ export async function transitionOrder(
     paymentMethod?: PaymentMethod;
   },
 ) {
-  const session = await mongoose.startSession();
-  try {
-    session.startTransaction();
-
+  // Se reintenta sola ante conflictos pasajeros (p. ej. dos entregas del mismo cliente a la vez)
+  const { order, nextStatus } = await runTransaction(async (session) => {
     const order = await OrderModel.findById(id).session(session);
     if (!order) throw new NotFoundError("Pedido no encontrado.");
     if (opts.onlyIfStatus && order.status !== opts.onlyIfStatus) {
@@ -369,27 +363,22 @@ export async function transitionOrder(
       }
     }
 
-    await session.commitTransaction();
+    return { order, nextStatus };
+  });
 
-    if (order.customer) {
-      dispatchOrderEvent(
-        notificationEvent(order._id.toString(), order.customer.toString(), "Pedido actualizado", STATUS_MESSAGES[nextStatus]),
-      );
-    }
-
-    dispatchOrderEvent({
-      type: "REALTIME_BROADCAST",
-      orderId: order._id.toString(),
-      payload: { event: "order_status_changed", data: { orderId: order._id.toString(), status: nextStatus } },
-    });
-
-    return order;
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
+  if (order.customer) {
+    dispatchOrderEvent(
+      notificationEvent(order._id.toString(), order.customer.toString(), "Pedido actualizado", STATUS_MESSAGES[nextStatus]),
+    );
   }
+
+  dispatchOrderEvent({
+    type: "REALTIME_BROADCAST",
+    orderId: order._id.toString(),
+    payload: { event: "order_status_changed", data: { orderId: order._id.toString(), status: nextStatus } },
+  });
+
+  return order;
 }
 
 export async function cancelOrder(id: string, actor: OrderActor, comment?: string) {

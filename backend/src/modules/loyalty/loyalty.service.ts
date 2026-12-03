@@ -1,11 +1,13 @@
-import mongoose, { type ClientSession } from "mongoose";
+import type { ClientSession } from "mongoose";
 import { randomBytes } from "node:crypto";
 import { LoyaltyConfigModel } from "./loyaltyConfig.model";
 import { CouponTemplateModel, type DiscountType } from "./couponTemplate.model";
 import { CouponModel } from "./coupon.model";
-import { PointsLedgerModel, type PointsMovementType } from "./pointsLedger.model";
+import { PointsLedgerModel, type PointsLedgerDoc, type PointsMovementType } from "./pointsLedger.model";
+import { LoyaltyAccountModel } from "./loyaltyAccount.model";
 import { AppError, BusinessRuleError, NotFoundError } from "../../shared/errors/AppError";
 import { isDuplicateKeyError, duplicateKeyField } from "../../shared/utils/mongoErrors";
+import { runTransaction } from "../../shared/utils/transaction";
 
 interface CreateCouponTemplateInput {
   name: string;
@@ -32,24 +34,51 @@ export async function updateLoyaltyConfig(input: { pointsPerCurrencyUnit: number
   return config;
 }
 
-async function getCurrentBalance(customerId: unknown, session?: ClientSession) {
+// Crea la cuenta de puntos la primera vez, partiendo del saldo que ya tenía en el historial
+async function ensureAccount(customerId: unknown, session?: ClientSession) {
+  if (await LoyaltyAccountModel.exists({ customer: customerId }).session(session ?? null)) return;
   const last = await PointsLedgerModel.findOne({ customer: customerId })
     .sort({ createdAt: -1 })
     .session(session ?? null);
-  return last?.resultingBalance ?? 0;
+  await LoyaltyAccountModel.updateOne(
+    { customer: customerId },
+    { $setOnInsert: { balance: last?.resultingBalance ?? 0 } },
+    { upsert: true, session },
+  );
 }
 
+async function getCurrentBalance(customerId: unknown, session?: ClientSession) {
+  await ensureAccount(customerId, session);
+  const account = await LoyaltyAccountModel.findOne({ customer: customerId }).session(session ?? null);
+  return account?.balance ?? 0;
+}
+
+/**
+ * Registra un movimiento de puntos. El saldo se ajusta con un $inc atómico que, si resta, solo se
+ * aplica cuando alcanza: dos canjes simultáneos no pueden gastar los mismos puntos.
+ * Sin sesión, abre su propia transacción para que saldo e historial queden siempre juntos.
+ */
 export async function insertPointsMovement(
   customerId: unknown,
   type: PointsMovementType,
   amount: number,
   opts: { order?: unknown; description?: string; session?: ClientSession } = {},
-) {
-  const currentBalance = await getCurrentBalance(customerId, opts.session);
-  const resultingBalance = currentBalance + amount;
-  if (resultingBalance < 0) {
+): Promise<PointsLedgerDoc> {
+  if (!opts.session) {
+    return runTransaction((session) => insertPointsMovement(customerId, type, amount, { ...opts, session }));
+  }
+  const { session } = opts;
+
+  await ensureAccount(customerId, session);
+  const account = await LoyaltyAccountModel.findOneAndUpdate(
+    amount < 0 ? { customer: customerId, balance: { $gte: -amount } } : { customer: customerId },
+    { $inc: { balance: amount } },
+    { session, new: true },
+  );
+  if (!account) {
     throw new BusinessRuleError("El saldo de puntos no puede quedar negativo.");
   }
+  const resultingBalance = account.balance;
 
   const [entry] = await PointsLedgerModel.create(
     [
@@ -159,16 +188,12 @@ export async function redeemCoupon(customerId: unknown, templateId: string) {
 
   const expiresAt = new Date(Date.now() + template.validityDays * 24 * 60 * 60 * 1000);
 
-  const session = await mongoose.startSession();
-  try {
-    session.startTransaction();
-
+  return runTransaction(async (session) => {
     await insertPointsMovement(customerId, "COUPON_REDEMPTION", -template.pointsCost, {
       description: `Canje: ${template.name}`,
       session,
     });
 
-    let coupon = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const [created] = await CouponModel.create(
@@ -183,8 +208,7 @@ export async function redeemCoupon(customerId: unknown, templateId: string) {
           ],
           { session },
         );
-        coupon = created;
-        break;
+        return created;
       } catch (error) {
         if (isDuplicateKeyError(error) && attempt < 2) continue;
         if (isDuplicateKeyError(error)) {
@@ -193,14 +217,6 @@ export async function redeemCoupon(customerId: unknown, templateId: string) {
         throw error;
       }
     }
-    if (!coupon) throw new AppError("No se pudo generar un cupón único.", 500);
-
-    await session.commitTransaction();
-    return coupon;
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
-  }
+    throw new AppError("No se pudo generar un cupón único.", 500);
+  });
 }

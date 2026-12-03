@@ -55,6 +55,9 @@ export function StaffOrdersPage() {
   const ordersQuery = useQuery({
     queryKey: ["staff-orders", status, page],
     queryFn: () => fetchStaffOrders(status, page, PAGE_SIZE),
+    // Respaldo del tiempo real: si el aviso no llega, la lista igual se actualiza sola
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
   });
 
   function selectStatus(next: OrderStatus | undefined) {

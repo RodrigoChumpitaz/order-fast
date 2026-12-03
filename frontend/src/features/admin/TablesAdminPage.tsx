@@ -125,7 +125,7 @@ export function TablesAdminPage() {
       )}
 
       {tablesQuery.data && tablesQuery.data.length > 0 && (
-        <div className="overflow-hidden rounded-xl border border-border bg-surface">
+        <div className="overflow-x-auto rounded-xl border border-border bg-surface">
           <table className="w-full text-left text-sm">
             <thead className="bg-background text-xs uppercase text-muted">
               <tr>
