@@ -1,10 +1,13 @@
+import { env } from "../../config/env";
 import { logger } from "../../config/logger";
 import { AppError, NotFoundError } from "../../shared/errors/AppError";
-import { MockDniProvider, type DniProvider, type DniRecord } from "./dni.provider";
+import { DecolectaDniProvider, MockDniProvider, type DniProvider, type DniRecord } from "./dni.provider";
 
 const PROVIDER_TIMEOUT_MS = 5000;
 
-let provider: DniProvider = new MockDniProvider();
+let provider: DniProvider = env.DECOLECTA_TOKEN
+  ? new DecolectaDniProvider(env.DECOLECTA_TOKEN, PROVIDER_TIMEOUT_MS)
+  : new MockDniProvider();
 
 export function setDniProvider(next: DniProvider) {
   provider = next;

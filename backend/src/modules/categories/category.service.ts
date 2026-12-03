@@ -1,4 +1,5 @@
 import { CategoryModel } from "./category.model";
+import { deleteImageIfUnused } from "../images/image.service";
 import { AppError, NotFoundError } from "../../shared/errors/AppError";
 import { isDuplicateKeyError, duplicateKeyField } from "../../shared/utils/mongoErrors";
 import { slugify } from "../../shared/utils/slugify";
@@ -6,11 +7,13 @@ import { slugify } from "../../shared/utils/slugify";
 interface CreateCategoryInput {
   name: string;
   order?: number;
+  imageUrl?: string;
 }
 
 interface UpdateCategoryInput {
   name?: string;
   order?: number;
+  imageUrl?: string;
   isActive?: boolean;
 }
 
@@ -25,11 +28,24 @@ export async function getCategoryById(id: string) {
 }
 
 export async function createCategory(input: CreateCategoryInput) {
+  const slug = slugify(input.name);
+  // El nombre de una categoría eliminada sigue reservado: crearla de nuevo la recupera con su foto y sus productos
+  const deleted = await CategoryModel.findOne({ slug, isActive: false });
+  if (deleted) {
+    return updateCategory(deleted.id, {
+      name: input.name,
+      order: input.order ?? 0,
+      imageUrl: input.imageUrl || undefined,
+      isActive: true,
+    });
+  }
+
   try {
     return await CategoryModel.create({
       name: input.name,
-      slug: slugify(input.name),
+      slug,
       order: input.order ?? 0,
+      imageUrl: input.imageUrl ?? "",
     });
   } catch (error) {
     if (isDuplicateKeyError(error)) {
@@ -41,12 +57,14 @@ export async function createCategory(input: CreateCategoryInput) {
 
 export async function updateCategory(id: string, input: UpdateCategoryInput) {
   const category = await getCategoryById(id);
+  const previousImageUrl = category.imageUrl;
 
   if (input.name !== undefined) {
     category.name = input.name;
     category.slug = slugify(input.name);
   }
   if (input.order !== undefined) category.order = input.order;
+  if (input.imageUrl !== undefined) category.imageUrl = input.imageUrl;
   if (input.isActive !== undefined) category.isActive = input.isActive;
 
   try {
@@ -57,6 +75,7 @@ export async function updateCategory(id: string, input: UpdateCategoryInput) {
     }
     throw error;
   }
+  if (previousImageUrl !== category.imageUrl) await deleteImageIfUnused(previousImageUrl);
   return category;
 }
 

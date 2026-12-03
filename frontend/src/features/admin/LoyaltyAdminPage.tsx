@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Spinner } from "@/components/ui/Spinner";
 import { Modal } from "@/components/ui/Modal";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { apiErrorMessage } from "@/lib/api";
 import { formatDiscount } from "@/lib/format";
 import { useToastStore } from "@/stores/toastStore";
@@ -42,6 +43,7 @@ export function LoyaltyAdminPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<CouponTemplateInput>(EMPTY_FORM);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<CouponTemplate | null>(null);
 
   const configMutation = useMutation({
     mutationFn: () => updateLoyaltyConfig({ pointsPerCurrencyUnit: Number(rate) }),
@@ -67,7 +69,12 @@ export function LoyaltyAdminPage() {
     onError: (error) => setErrorMessage(apiErrorMessage(error)),
   });
 
-  const deleteMutation = useMutation({ mutationFn: deleteCouponTemplate, onSuccess: invalidateTemplates });
+  const deleteMutation = useMutation({
+    mutationFn: deleteCouponTemplate,
+    onSuccess: invalidateTemplates,
+    onError: (error) => showToast(apiErrorMessage(error), "error"),
+    onSettled: () => setDeleting(null),
+  });
 
   function openCreateModal() {
     setEditingId(null);
@@ -159,13 +166,17 @@ export function LoyaltyAdminPage() {
                   <td className="px-4 py-3 text-muted">{template.validityDays} días</td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-2">
-                      <Button variant="secondary" onClick={() => openEditModal(template)}>
+                      <Button
+                        variant="secondary"
+                        aria-label={`Editar ${template.name}`}
+                        onClick={() => openEditModal(template)}
+                      >
                         <Pencil size={14} />
                       </Button>
                       <Button
                         variant="danger"
-                        disabled={deleteMutation.isPending}
-                        onClick={() => deleteMutation.mutate(template._id)}
+                        aria-label={`Eliminar ${template.name}`}
+                        onClick={() => setDeleting(template)}
                       >
                         <Trash2 size={14} />
                       </Button>
@@ -233,6 +244,18 @@ export function LoyaltyAdminPage() {
           </Button>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={!!deleting}
+        title="Eliminar recompensa"
+        confirmLabel="Eliminar"
+        loading={deleteMutation.isPending}
+        onConfirm={() => deleting && deleteMutation.mutate(deleting._id)}
+        onClose={() => setDeleting(null)}
+      >
+        <strong className="text-ink">{deleting?.name}</strong> ya no se podrá canjear. Los cupones que tus clientes ya
+        canjearon siguen siendo suyos.
+      </ConfirmDialog>
     </div>
   );
 }

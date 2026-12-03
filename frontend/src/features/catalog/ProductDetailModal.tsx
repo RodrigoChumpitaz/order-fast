@@ -1,7 +1,8 @@
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { formatCurrency } from "@/lib/format";
 import type { Product } from "@/types";
+import { ProductImage } from "./ProductImage";
+import { ProductPrice } from "./ProductPrice";
 
 interface ProductDetailModalProps {
   product: Product;
@@ -19,19 +20,13 @@ export function ProductDetailModal({ product, open, onClose, canOrder, onAdd }: 
     <Modal open={open} onClose={onClose} title={product.name}>
       <div className="flex flex-col gap-4">
         {product.imageUrl && (
-          <img src={product.imageUrl} alt={product.name} className="h-40 w-full rounded-lg object-cover" />
+          <ProductImage imageUrl={product.imageUrl} alt={product.name} className="h-64 w-full rounded-lg" />
         )}
         <p className="text-sm text-muted">{product.description || "Sin descripción."}</p>
         <div className="flex items-center justify-between">
-          <span className="font-display text-xl font-semibold text-primary">{formatCurrency(product.price)}</span>
+          <ProductPrice product={product} className="text-xl" />
           <span className="text-xs text-muted">
-            {disabled
-              ? outOfStock
-                ? "Sin stock"
-                : "No disponible"
-              : product.stock !== null
-                ? `${product.stock} disponibles`
-                : "Disponible"}
+            {disabled ? "Agotado" : product.stock !== null ? `${product.stock} disponibles` : "Disponible"}
           </span>
         </div>
         {canOrder && (

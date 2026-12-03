@@ -26,10 +26,13 @@ export const createOrderSchema = z
     path: ["table"],
   });
 
-export const listOrdersQuerySchema = z.object({
-  status: z.enum(ORDER_STATUSES).optional(),
+export const listMyOrdersQuerySchema = z.object({
   page: z.coerce.number().int().min(1).optional().default(1),
   limit: z.coerce.number().int().min(1).max(100).optional().default(20),
+});
+
+export const listOrdersQuerySchema = listMyOrdersQuerySchema.extend({
+  status: z.enum(ORDER_STATUSES).optional(),
 });
 
 export const updateOrderStatusSchema = z

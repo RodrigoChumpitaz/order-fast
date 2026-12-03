@@ -13,6 +13,7 @@ import { apiRateLimit } from "./shared/middlewares/rateLimit";
 import { ok } from "./shared/utils/apiResponse";
 import { openApiDocument } from "./docs/openapi";
 import { categoryRouter } from "./modules/categories/category.routes";
+import { imageRouter } from "./modules/images/image.routes";
 import { productRouter } from "./modules/products/product.routes";
 import { userRouter } from "./modules/users/user.routes";
 import { tableRouter } from "./modules/tables/table.routes";
@@ -36,7 +37,15 @@ app.use(async (_req, _res, next) => {
     next(error);
   }
 });
-app.use(pinoHttp({ logger }));
+app.use(
+  pinoHttp({
+    logger,
+    serializers: {
+      // El DNI viaja en la ruta y es un dato personal: no debe quedar en los registros
+      req: (req: { url: string }) => ({ ...req, url: req.url.replace(/(\/identity\/dni\/)[^/?]+/, "$1[REDACTED]") }),
+    },
+  }),
+);
 app.use((req, res, next) => {
   if (req.path.startsWith("/api/docs")) return next();
   helmet()(req, res, next);
@@ -67,6 +76,8 @@ app.use(
   swaggerUi.setup(openApiDocument),
 );
 
+// Antes del límite por IP: una sola carta pide muchas imágenes y en el local todos comparten la misma IP
+app.use("/api/v1/images", imageRouter);
 app.use("/api/v1", apiRateLimit);
 app.use("/api/v1/categories", categoryRouter);
 app.use("/api/v1/products", productRouter);

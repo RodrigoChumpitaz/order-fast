@@ -4,11 +4,13 @@ import { Gift, Ticket } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { PhoneField } from "@/components/ui/PhoneField";
 import { Spinner } from "@/components/ui/Spinner";
 import { apiErrorMessage } from "@/lib/api";
 import { formatDateTime, formatDiscount, toTitleCase } from "@/lib/format";
 import { useToastStore } from "@/stores/toastStore";
 import { DniLookup } from "@/features/identity/DniLookup";
+import { MyOrders } from "./MyOrders";
 import type { CouponStatus, PointsMovementType } from "@/types";
 import {
   fetchCouponTemplates,
@@ -37,9 +39,12 @@ export function AccountPage() {
   const { profile, refreshProfile } = useAuth();
   const queryClient = useQueryClient();
   const showToast = useToastStore((state) => state.showToast);
-  // null = sin editar, se muestra el nombre guardado
+  // null = sin editar, se muestra lo guardado
   const [nameDraft, setName] = useState<string | null>(null);
+  const [phoneDraft, setPhone] = useState<string | null>(null);
   const name = nameDraft ?? profile?.name ?? "";
+  const phone = phoneDraft ?? profile?.phone ?? "";
+  const hasChanges = name.trim() !== (profile?.name ?? "") || phone !== (profile?.phone ?? "");
 
   const balanceQuery = useQuery({ queryKey: ["points-balance"], queryFn: fetchPointsBalance });
   const historyQuery = useQuery({ queryKey: ["points-history"], queryFn: fetchPointsHistory });
@@ -47,10 +52,11 @@ export function AccountPage() {
   const couponsQuery = useQuery({ queryKey: ["my-coupons"], queryFn: fetchMyCoupons });
 
   const profileMutation = useMutation({
-    mutationFn: () => updateMyProfile({ name: name.trim() }),
+    mutationFn: () => updateMyProfile({ name: name.trim(), phone }),
     onSuccess: async () => {
       await refreshProfile();
       setName(null);
+      setPhone(null);
       showToast("Datos guardados");
     },
     onError: (error) => showToast(apiErrorMessage(error), "error"),
@@ -74,6 +80,11 @@ export function AccountPage() {
       <h1 className="font-display text-2xl font-bold text-ink">Mi cuenta</h1>
 
       <section className={SECTION_CLASS}>
+        <h2 className="font-display text-base font-semibold text-ink">Mis pedidos</h2>
+        <MyOrders />
+      </section>
+
+      <section className={SECTION_CLASS}>
         <h2 className="font-display text-base font-semibold text-ink">Mis datos</h2>
         <p className="text-sm text-muted">{profile?.email}</p>
         <DniLookup onFound={(record) => setName(toTitleCase(record.fullName))} />
@@ -81,9 +92,10 @@ export function AccountPage() {
           <label className="mb-1 block text-sm font-medium text-ink">Nombre</label>
           <Input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="Tu nombre" />
         </div>
+        <PhoneField value={phone} onChange={setPhone} />
         <Button
           onClick={() => profileMutation.mutate()}
-          disabled={profileMutation.isPending || name.trim() === (profile?.name ?? "")}
+          disabled={profileMutation.isPending || !hasChanges}
         >
           {profileMutation.isPending ? "Guardando..." : "Guardar datos"}
         </Button>

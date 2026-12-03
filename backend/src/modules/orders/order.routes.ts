@@ -3,7 +3,12 @@ import { optionalAuth, requireAuth, requireRole } from "../auth/auth.middleware"
 import { validate } from "../../shared/middlewares/validate";
 import { createOrderRateLimit } from "../../shared/middlewares/rateLimit";
 import { idParamSchema } from "../../shared/validation/common.schemas";
-import { createOrderSchema, listOrdersQuerySchema, updateOrderStatusSchema } from "./order.schemas";
+import {
+  createOrderSchema,
+  listMyOrdersQuerySchema,
+  listOrdersQuerySchema,
+  updateOrderStatusSchema,
+} from "./order.schemas";
 import * as orderController from "./order.controller";
 import { createReviewSchema } from "../reviews/review.schemas";
 import * as reviewController from "../reviews/review.controller";
@@ -21,6 +26,8 @@ orderRouter.get(
 );
 
 orderRouter.get("/wait-estimate", orderController.waitEstimate);
+
+orderRouter.get("/me", requireAuth, validate(listMyOrdersQuerySchema, "query"), orderController.listMine);
 
 orderRouter.get("/:id", optionalAuth, validate(idParamSchema, "params"), orderController.getById);
 

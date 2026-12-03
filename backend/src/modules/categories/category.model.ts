@@ -5,6 +5,7 @@ const categorySchema = new Schema(
     name: { type: String, required: true, trim: true, unique: true },
     slug: { type: String, required: true, trim: true, unique: true, lowercase: true },
     order: { type: Number, default: 0 },
+    imageUrl: { type: String, trim: true, default: "" },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true },

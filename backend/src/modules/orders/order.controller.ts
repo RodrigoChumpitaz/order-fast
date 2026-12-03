@@ -28,6 +28,15 @@ export const list = asyncHandler(async (req: Request, res: Response) => {
   ok(res, orders, "OK", 200, { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) });
 });
 
+export const listMine = asyncHandler(async (req: Request, res: Response) => {
+  const { orders, total, page, limit } = await orderService.listMyOrders(req.user!._id, {
+    page: req.query.page ? Number(req.query.page) : undefined,
+    limit: req.query.limit ? Number(req.query.limit) : undefined,
+  });
+  res.set("Cache-Control", "no-store");
+  ok(res, orders, "OK", 200, { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) });
+});
+
 export const waitEstimate = asyncHandler(async (_req: Request, res: Response) => {
   const estimate = await orderService.getWaitEstimate();
   ok(res, estimate);

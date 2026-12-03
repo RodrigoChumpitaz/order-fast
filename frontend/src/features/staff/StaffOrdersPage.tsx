@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Phone } from "lucide-react";
 import { fetchStaffOrders } from "./api";
 import { transitionOrderStatus } from "@/features/orders/api";
 import { useOrdersRealtime } from "@/features/orders/useOrdersRealtime";
@@ -10,11 +11,12 @@ import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
 import { Pagination } from "@/components/ui/Pagination";
 import { Modal } from "@/components/ui/Modal";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Select } from "@/components/ui/Select";
 import { formatCurrency, formatDateTime, PAYMENT_METHOD_LABEL } from "@/lib/format";
 import { apiErrorMessage } from "@/lib/api";
 import { useToastStore } from "@/stores/toastStore";
-import { PAYMENT_METHODS, type OrderAction, type OrderStatus, type PaymentMethod, type Table, type UserProfile } from "@/types";
+import { PAYMENT_METHODS, type Order, type OrderAction, type OrderStatus, type PaymentMethod, type Table, type UserProfile } from "@/types";
 
 const FILTERS: { label: string; value: OrderStatus | undefined }[] = [
   { label: "Pendientes", value: "PENDING" },
@@ -26,6 +28,19 @@ const FILTERS: { label: string; value: OrderStatus | undefined }[] = [
 
 const PAGE_SIZE = 10;
 
+// Acciones que no se pueden deshacer: se confirman antes de ejecutarlas
+type FinalAction = "cancel" | "refund";
+
+function finalActionMessage(order: Order, action: FinalAction) {
+  const method = order.payment?.method;
+  const money = method
+    ? `Se cobraron ${formatCurrency(order.total)} con ${PAYMENT_METHOD_LABEL[method]}: el sistema no mueve el dinero, devuélveselo tú al cliente.`
+    : "Este pedido no tiene un cobro registrado.";
+  return action === "cancel"
+    ? `El pedido se cancelará y sus productos volverán al stock. ${money}`
+    : `El pedido quedará marcado como reembolsado. ${money}`;
+}
+
 export function StaffOrdersPage() {
   const { profile } = useAuth();
   const queryClient = useQueryClient();
@@ -34,6 +49,7 @@ export function StaffOrdersPage() {
   const [banner, setBanner] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
+  const [finalAction, setFinalAction] = useState<{ order: Order; action: FinalAction } | null>(null);
   const showToast = useToastStore((state) => state.showToast);
 
   const ordersQuery = useQuery({
@@ -54,16 +70,21 @@ export function StaffOrdersPage() {
       queryClient.invalidateQueries({ queryKey: ["staff-orders"] });
     },
     onError: (error) => showToast(apiErrorMessage(error), "error"),
+    onSettled: () => setFinalAction(null),
   });
 
   // RF18: al confirmar se registra cómo se cobró el pedido
-  function handleAction(id: string, action: OrderAction) {
+  function handleAction(order: Order, action: OrderAction) {
     if (action === "confirm") {
       setPaymentMethod("CASH");
-      setConfirmingId(id);
+      setConfirmingId(order._id);
       return;
     }
-    mutation.mutate({ id, action });
+    if (action === "cancel" || action === "refund") {
+      setFinalAction({ order, action });
+      return;
+    }
+    mutation.mutate({ id: order._id, action });
   }
 
   useOrdersRealtime({
@@ -141,6 +162,7 @@ export function StaffOrdersPage() {
                 const table = typeof order.table === "object" ? (order.table as Table) : null;
                 const customer = typeof order.customer === "object" ? (order.customer as UserProfile) : null;
                 const who = customer?.name || customer?.email || order.guestName || "Cliente";
+                const phone = customer?.phone || order.guestPhone;
                 const actions = availableActionsForStaff(order.status, profile.role);
 
                 return (
@@ -154,12 +176,29 @@ export function StaffOrdersPage() {
                           </p>
                         ))}
                       </div>
+                      {order.notes && (
+                        <p className="mt-2 max-w-60 break-words rounded-md border border-primary px-2 py-1 text-xs font-medium text-ink">
+                          Nota: {order.notes}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-muted">{formatDateTime(order.createdAt)}</td>
                     <td className="px-4 py-3 text-muted">
                       {order.type === "DINE_IN" ? `Mesa ${table?.number ?? ""}` : "Para llevar"}
                     </td>
-                    <td className="px-4 py-3 text-muted">{who}</td>
+                    <td className="px-4 py-3 text-muted">
+                      {who}
+                      {phone && (
+                        <a
+                          href={`tel:${phone}`}
+                          aria-label={`Llamar a ${who}: ${phone}`}
+                          className="mt-1 flex items-center gap-1 whitespace-nowrap font-medium text-primary hover:underline"
+                        >
+                          <Phone size={14} aria-hidden />
+                          {phone}
+                        </a>
+                      )}
+                    </td>
                     <td className="px-4 py-3 font-semibold text-ink">{formatCurrency(order.total)}</td>
                     <td className="px-4 py-3 text-muted">
                       {order.payment?.method ? PAYMENT_METHOD_LABEL[order.payment.method] : "—"}
@@ -174,7 +213,7 @@ export function StaffOrdersPage() {
                             key={action}
                             variant={action === "cancel" ? "danger" : "primary"}
                             disabled={mutation.isPending}
-                            onClick={() => handleAction(order._id, action)}
+                            onClick={() => handleAction(order, action)}
                           >
                             {ORDER_ACTION_LABEL[action]}
                           </Button>
@@ -210,6 +249,18 @@ export function StaffOrdersPage() {
           </Button>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={!!finalAction}
+        title={`${finalAction?.action === "refund" ? "Reembolsar" : "Cancelar"} pedido #${finalAction?.order._id.slice(-6).toUpperCase()}`}
+        confirmLabel={finalAction?.action === "refund" ? "Sí, reembolsar" : "Sí, cancelar"}
+        cancelLabel="Volver"
+        loading={mutation.isPending}
+        onConfirm={() => finalAction && mutation.mutate({ id: finalAction.order._id, action: finalAction.action })}
+        onClose={() => setFinalAction(null)}
+      >
+        {finalAction && finalActionMessage(finalAction.order, finalAction.action)}
+      </ConfirmDialog>
 
       {ordersQuery.data && (
         <Pagination

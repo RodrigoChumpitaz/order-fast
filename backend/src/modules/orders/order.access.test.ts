@@ -132,6 +132,34 @@ describe("Consulta de pedidos (H01)", () => {
   });
 });
 
+describe("Mis pedidos", () => {
+  const mine = (user: string, query = "") => request(app).get(`/api/v1/orders/me${query}`).set(auth(user));
+
+  it("exige sesión y devuelve solo los pedidos propios, del más reciente al más antiguo", async () => {
+    await request(app).get("/api/v1/orders/me").expect(401);
+    const first = await createCustomerOrder("customer-a");
+    const second = await createCustomerOrder("customer-a");
+    await createCustomerOrder("customer-b");
+    await createGuestOrder();
+
+    const res = await mine("customer-a").expect(200);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.body.data.map((order: { _id: string }) => order._id)).toEqual([second, first]);
+    expect(res.body.data[0]).not.toHaveProperty("customer");
+    expect(res.body.data[0].statusHistory[0]).not.toHaveProperty("updatedBy");
+    expect((await mine("customer-c").expect(200)).body.data).toEqual([]);
+  });
+
+  it("pagina los resultados", async () => {
+    const first = await createCustomerOrder("customer-a");
+    await createCustomerOrder("customer-a");
+    const res = await mine("customer-a", "?page=2&limit=1").expect(200);
+    expect(res.body.data.map((order: { _id: string }) => order._id)).toEqual([first]);
+    expect(res.body.meta).toMatchObject({ page: 2, limit: 1, total: 2, totalPages: 2 });
+    await mine("customer-a", "?limit=500").expect(422);
+  });
+});
+
 describe("Cancelación de pedidos (H02)", () => {
   it("rechaza la cancelación ajena sin cambiar estado ni stock", async () => {
     const { id } = await createGuestOrder();

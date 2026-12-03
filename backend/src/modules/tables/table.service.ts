@@ -33,6 +33,10 @@ export async function getTableByNumber(number: number) {
 }
 
 export async function createTable(input: CreateTableInput) {
+  // El número de una mesa eliminada sigue reservado: crearla de nuevo la recupera, y su QR impreso vuelve a servir
+  const deleted = await TableModel.findOne({ number: input.number, isActive: false });
+  if (deleted) return updateTable(deleted.id, { capacity: input.capacity ?? 4, isActive: true });
+
   try {
     return await TableModel.create({
       number: input.number,

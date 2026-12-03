@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { fetchCategories, fetchProducts } from "@/features/catalog/api";
 import { fetchTables } from "@/features/admin/api";
+import { AvailabilityToggle } from "@/features/admin/AvailabilityToggle";
 import { createOrder } from "@/features/checkout/api";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -34,6 +35,7 @@ export function StaffNewOrderPage() {
   const [orderType, setOrderType] = useState<OrderType>("TAKEAWAY");
   const [tableId, setTableId] = useState("");
   const [guestName, setGuestName] = useState("");
+  const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
 
   function addLine(product: Product) {
@@ -64,6 +66,7 @@ export function StaffNewOrderPage() {
       showToast("Pedido creado");
       setLines([]);
       setGuestName("");
+      setNotes("");
       navigate("/staff/pedidos");
     },
     onError: (error) => showToast(apiErrorMessage(error), "error"),
@@ -86,6 +89,7 @@ export function StaffNewOrderPage() {
       table: orderType === "DINE_IN" ? tableId : undefined,
       items: lines.map((line) => ({ product: line.productId, quantity: line.quantity })),
       guestName: guestName.trim() || fallbackName,
+      notes: notes.trim() || undefined,
     });
   }
 
@@ -135,15 +139,21 @@ export function StaffNewOrderPage() {
             return (
               <div
                 key={product._id}
-                className="flex items-center justify-between rounded-xl border border-border bg-surface px-4 py-3"
+                className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3"
               >
-                <div>
+                <div className="min-w-0">
                   <p className="font-medium text-ink">{product.name}</p>
-                  <p className="text-sm text-muted">{formatCurrency(product.price)}</p>
+                  <p className="text-sm text-muted">
+                    {formatCurrency(product.price)}
+                    {outOfStock && " · Sin stock"}
+                  </p>
                 </div>
-                <Button variant="secondary" disabled={disabled} onClick={() => addLine(product)}>
-                  Agregar
-                </Button>
+                <div className="flex shrink-0 items-center gap-3">
+                  <AvailabilityToggle product={product} />
+                  <Button variant="secondary" disabled={disabled} onClick={() => addLine(product)}>
+                    Agregar
+                  </Button>
+                </div>
               </div>
             );
           })}
@@ -197,6 +207,21 @@ export function StaffNewOrderPage() {
               value={guestName}
               onChange={(e) => setGuestName(e.target.value)}
             />
+
+            <div>
+              <label htmlFor="order-notes" className="mb-1 block text-sm font-medium text-ink">
+                Notas del pedido (opcional)
+              </label>
+              <textarea
+                id="order-notes"
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary"
+                rows={3}
+                maxLength={300}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Ej. sin cebolla"
+              />
+            </div>
           </div>
         </div>
 

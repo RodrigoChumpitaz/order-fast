@@ -1,7 +1,13 @@
-import type { CouponTemplate, OrderStatus, PaymentMethod, Role } from "@/types";
+import type { CouponTemplate, OrderStatus, PaymentMethod, Product, Role } from "@/types";
 
 export function formatCurrency(amount: number): string {
   return new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN" }).format(amount);
+}
+
+// Porcentaje de rebaja respecto al precio anterior; 0 si el producto no está rebajado
+export function discountPercent(product: Pick<Product, "price" | "compareAtPrice">): number {
+  if (!product.compareAtPrice || product.compareAtPrice <= product.price) return 0;
+  return Math.round((1 - product.price / product.compareAtPrice) * 100);
 }
 
 export function formatDateTime(isoDate: string): string {

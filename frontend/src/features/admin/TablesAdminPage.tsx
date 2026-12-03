@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Spinner } from "@/components/ui/Spinner";
 import { Modal } from "@/components/ui/Modal";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { apiErrorMessage } from "@/lib/api";
 import { useToastStore } from "@/stores/toastStore";
 import type { Table } from "@/types";
@@ -28,6 +29,7 @@ export function TablesAdminPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<TableInput>(EMPTY_FORM);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Table | null>(null);
 
   const [qrTable, setQrTable] = useState<Table | null>(null);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
@@ -50,6 +52,7 @@ export function TablesAdminPage() {
     mutationFn: deleteTable,
     onSuccess: invalidate,
     onError: (error) => showToast(apiErrorMessage(error), "error"),
+    onSettled: () => setDeleting(null),
   });
 
   const statusMutation = useMutation({
@@ -154,13 +157,17 @@ export function TablesAdminPage() {
                       <Button variant="secondary" onClick={() => openQrModal(table)} aria-label="Ver QR">
                         <QrCode size={14} />
                       </Button>
-                      <Button variant="secondary" onClick={() => openEditModal(table)}>
+                      <Button
+                        variant="secondary"
+                        aria-label={`Editar mesa ${table.number}`}
+                        onClick={() => openEditModal(table)}
+                      >
                         <Pencil size={14} />
                       </Button>
                       <Button
                         variant="danger"
-                        disabled={deleteMutation.isPending}
-                        onClick={() => deleteMutation.mutate(table._id)}
+                        aria-label={`Eliminar mesa ${table.number}`}
+                        onClick={() => setDeleting(table)}
                       >
                         <Trash2 size={14} />
                       </Button>
@@ -211,6 +218,18 @@ export function TablesAdminPage() {
           )}
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={!!deleting}
+        title="Eliminar mesa"
+        confirmLabel="Eliminar"
+        loading={deleteMutation.isPending}
+        onConfirm={() => deleting && deleteMutation.mutate(deleting._id)}
+        onClose={() => setDeleting(null)}
+      >
+        <strong className="text-ink">Mesa {deleting?.number}</strong> dejará de aparecer y no recibirá pedidos. Si la
+        creas otra vez con el mismo número, su QR impreso vuelve a servir.
+      </ConfirmDialog>
     </div>
   );
 }
