@@ -4,27 +4,33 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Outfit", ui-sans-serif, system-ui, sans-serif;
 
-  --color-background: #f5f7f7;
+  /* Paleta "Índigo pizarra": neutros pizarra + índigo. Para la marca de un cliente basta con cambiar --color-primary */
+  --color-background: #f8fafc;
   --color-surface: #ffffff;
-  --color-ink: #0f1c1a;
-  --color-muted: #6b7a78;
-  --color-border: #dee7e5;
+  --color-ink: #0f172a;
+  --color-muted: #64748b;
+  --color-border: #e2e8f0;
 
-  --color-primary: #0d9488;
-  --color-primary-hover: #0b7d73;
+  --color-primary: #4f46e5;
+  --color-primary-hover: #4338ca;
   --color-primary-foreground: #ffffff;
 
-  --color-accent: #fb7185;
-  --color-accent-hover: #f43f5e;
-  --color-accent-foreground: #2e0a10;
+  --color-accent: #f59e0b;
+  --color-accent-hover: #d97706;
+  --color-accent-foreground: #1f1300;
 
-  --color-status-pending: #9aa8a6;
-  --color-status-confirmed: #2563eb;
-  --color-status-preparing: #d97706;
-  --color-status-ready: #0d9488;
-  --color-status-delivered: #16a34a;
-  --color-status-cancelled: #dc2626;
-  --color-status-refunded: #7c3aed;
+  /* Rojo fijo para botones de acciones destructivas (texto blanco encima en ambos modos) */
+  --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+
+  /* Estados: tono 700 en claro (texto legible sobre su tinte), tono 400 en oscuro */
+  --color-status-pending: #64748b;
+  --color-status-confirmed: #0369a1;
+  --color-status-preparing: #b45309;
+  --color-status-ready: #0f766e;
+  --color-status-delivered: #15803d;
+  --color-status-cancelled: #b91c1c;
+  --color-status-refunded: #a21caf;
 
   --animate-fade-in: fade-in 0.25s ease-out;
   --animate-pop: pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -60,28 +66,52 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --color-background: #0a0a0c;
-    --color-surface: #151619;
-    --color-ink: #f2f3f5;
-    --color-muted: #9aa0a6;
-    --color-border: #2a2c31;
+    --color-background: #0b0d12;
+    --color-surface: #151821;
+    --color-ink: #f1f5f9;
+    --color-muted: #94a3b8;
+    --color-border: #262b36;
 
-    --color-primary: #2dd4bf;
-    --color-primary-hover: #5eead4;
-    --color-primary-foreground: #062420;
+    --color-primary: #818cf8;
+    --color-primary-hover: #a5b4fc;
+    --color-primary-foreground: #11132b;
+
+    --color-accent: #fbbf24;
+    --color-accent-hover: #fcd34d;
+    --color-accent-foreground: #1f1300;
+
+    --color-status-pending: #94a3b8;
+    --color-status-confirmed: #38bdf8;
+    --color-status-preparing: #fbbf24;
+    --color-status-ready: #2dd4bf;
+    --color-status-delivered: #4ade80;
+    --color-status-cancelled: #f87171;
+    --color-status-refunded: #e879f9;
   }
 }
 
 :root[data-theme="dark"] {
-  --color-background: #0a0a0c;
-  --color-surface: #151619;
-  --color-ink: #f2f3f5;
-  --color-muted: #9aa0a6;
-  --color-border: #2a2c31;
+  --color-background: #0b0d12;
+  --color-surface: #151821;
+  --color-ink: #f1f5f9;
+  --color-muted: #94a3b8;
+  --color-border: #262b36;
 
-  --color-primary: #2dd4bf;
-  --color-primary-hover: #5eead4;
-  --color-primary-foreground: #062420;
+  --color-primary: #818cf8;
+  --color-primary-hover: #a5b4fc;
+  --color-primary-foreground: #11132b;
+
+  --color-accent: #fbbf24;
+  --color-accent-hover: #fcd34d;
+  --color-accent-foreground: #1f1300;
+
+  --color-status-pending: #94a3b8;
+  --color-status-confirmed: #38bdf8;
+  --color-status-preparing: #fbbf24;
+  --color-status-ready: #2dd4bf;
+  --color-status-delivered: #4ade80;
+  --color-status-cancelled: #f87171;
+  --color-status-refunded: #e879f9;
 }
 
 /* En pantallas táctiles no hay mouse: la foto crece al llegar al centro de la pantalla y vuelve a su

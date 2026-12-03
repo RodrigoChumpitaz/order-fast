@@ -51,8 +51,9 @@ export function LoginPage() {
         setConfirmationSentTo(email);
         return;
       }
-      await refreshProfile();
-      navigate("/carta");
+      const profile = await refreshProfile();
+      // El personal entra directo al panel; los clientes, a la carta
+      navigate(profile?.role === "STAFF" || profile?.role === "ADMIN" ? "/staff/pedidos" : "/carta");
     } finally {
       setLoading(false);
     }

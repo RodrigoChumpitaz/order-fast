@@ -1,11 +1,14 @@
 import type { ButtonHTMLAttributes } from "react";
 
-type Variant = "primary" | "secondary" | "danger" | "ghost";
+type Variant = "primary" | "secondary" | "danger" | "dangerGhost" | "ghost";
 
 const VARIANT_CLASSES: Record<Variant, string> = {
   primary: "bg-primary text-primary-foreground hover:bg-primary-hover",
   secondary: "bg-surface text-ink border border-border hover:bg-background",
-  danger: "bg-status-cancelled text-white hover:opacity-90",
+  danger: "bg-danger text-white hover:bg-danger-hover",
+  // Para acciones destructivas repetidas en cada fila: discretas hasta pasar el mouse
+  dangerGhost:
+    "bg-surface text-status-cancelled border border-border hover:bg-status-cancelled/10 hover:border-status-cancelled/40",
   ghost: "bg-transparent text-ink hover:bg-background",
 };
 

@@ -211,7 +211,7 @@ export function StaffOrdersPage() {
                         {actions.map((action) => (
                           <Button
                             key={action}
-                            variant={action === "cancel" ? "danger" : "primary"}
+                            variant={action === "cancel" ? "danger" : action === "refund" ? "secondary" : "primary"}
                             disabled={mutation.isPending}
                             onClick={() => handleAction(order, action)}
                           >

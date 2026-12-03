@@ -25,10 +25,11 @@ export function AvailabilityToggle({ product }: { product: Product }) {
       disabled={mutation.isPending}
       title={product.isAvailable ? "Marcar como agotado" : "Marcar como disponible"}
       aria-label={`${product.name}: ${product.isAvailable ? "disponible. Marcar como agotado" : "agotado. Marcar como disponible"}`}
-      className={`rounded-full px-3 py-1 text-xs font-semibold text-white transition-opacity hover:opacity-80 disabled:opacity-50 ${
-        product.isAvailable ? "bg-status-delivered" : "bg-status-cancelled"
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition-opacity hover:opacity-75 disabled:opacity-50 ${
+        product.isAvailable ? "bg-status-delivered/15 text-status-delivered" : "bg-status-cancelled/15 text-status-cancelled"
       }`}
     >
+      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
       {product.isAvailable ? "Disponible" : "Agotado"}
     </button>
   );

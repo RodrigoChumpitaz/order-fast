@@ -174,7 +174,7 @@ export function LoyaltyAdminPage() {
                         <Pencil size={14} />
                       </Button>
                       <Button
-                        variant="danger"
+                        variant="dangerGhost"
                         aria-label={`Eliminar ${template.name}`}
                         onClick={() => setDeleting(template)}
                       >

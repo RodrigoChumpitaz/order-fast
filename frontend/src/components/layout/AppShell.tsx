@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { ToastContainer } from "@/components/ui/ToastContainer";
 import { NotificationBell } from "@/features/notifications/NotificationBell";
+import { AdminShell } from "./AdminShell";
 
 const NAV_LINK_CLASS = ({ isActive }: { isActive: boolean }) =>
   `text-sm font-medium transition-colors ${isActive ? "text-primary" : "text-muted hover:text-ink"}`;
@@ -18,7 +19,8 @@ export function AppShell() {
   // La carta usa todo el ancho para mostrar hasta cinco productos por fila
   const widthClass = useLocation().pathname === "/carta" ? "max-w-7xl" : "max-w-5xl";
 
-  const isStaff = profile?.role === "STAFF" || profile?.role === "ADMIN";
+  // El personal y los administradores usan el panel con menú lateral
+  if (profile?.role === "STAFF" || profile?.role === "ADMIN") return <AdminShell />;
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -31,43 +33,9 @@ export function AppShell() {
             <NavLink to={mesa ? `/carta?mesa=${mesa}` : "/carta"} className={NAV_LINK_CLASS}>
               Carta
             </NavLink>
-            {isStaff && (
-              <>
-                <NavLink to="/staff/pedidos" className={NAV_LINK_CLASS}>
-                  Pedidos
-                </NavLink>
-                <NavLink to="/staff/nuevo-pedido" className={NAV_LINK_CLASS}>
-                  Nuevo pedido
-                </NavLink>
-                <NavLink to="/staff/resenas" className={NAV_LINK_CLASS}>
-                  Reseñas
-                </NavLink>
-              </>
-            )}
-            {profile?.role === "ADMIN" && (
-              <>
-                <NavLink to="/admin/productos" className={NAV_LINK_CLASS}>
-                  Productos
-                </NavLink>
-                <NavLink to="/admin/categorias" className={NAV_LINK_CLASS}>
-                  Categorías
-                </NavLink>
-                <NavLink to="/admin/mesas" className={NAV_LINK_CLASS}>
-                  Mesas
-                </NavLink>
-                <NavLink to="/admin/usuarios" className={NAV_LINK_CLASS}>
-                  Usuarios
-                </NavLink>
-                <NavLink to="/admin/fidelizacion" className={NAV_LINK_CLASS}>
-                  Fidelización
-                </NavLink>
-              </>
-            )}
-            {!isStaff && (
-              <NavLink to={mesa ? `/carrito?mesa=${mesa}` : "/carrito"} className={NAV_LINK_CLASS}>
-                Carrito{count > 0 ? ` (${count})` : ""}
-              </NavLink>
-            )}
+            <NavLink to={mesa ? `/carrito?mesa=${mesa}` : "/carrito"} className={NAV_LINK_CLASS}>
+              Carrito{count > 0 ? ` (${count})` : ""}
+            </NavLink>
             {profile?.role === "CUSTOMER" && (
               <NavLink to="/mi-cuenta" className={NAV_LINK_CLASS}>
                 Mi cuenta

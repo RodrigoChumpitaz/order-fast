@@ -133,7 +133,7 @@ export function CategoriesAdminPage() {
                         <Pencil size={14} />
                       </Button>
                       <Button
-                        variant="danger"
+                        variant="dangerGhost"
                         aria-label={`Eliminar ${category.name}`}
                         onClick={() => setDeleting(category)}
                       >

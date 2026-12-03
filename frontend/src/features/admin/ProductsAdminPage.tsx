@@ -177,7 +177,7 @@ export function ProductsAdminPage() {
                           <Pencil size={14} />
                         </Button>
                         <Button
-                          variant="danger"
+                          variant="dangerGhost"
                           aria-label={`Eliminar ${product.name}`}
                           onClick={() => setDeleting(product)}
                         >

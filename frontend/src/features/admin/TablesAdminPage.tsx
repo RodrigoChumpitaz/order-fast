@@ -145,10 +145,11 @@ export function TablesAdminPage() {
                       onClick={() => toggleStatus(table)}
                       disabled={statusMutation.isPending}
                       title="Cambiar estado"
-                      className={`rounded-full px-3 py-1 text-xs font-semibold text-white transition-opacity hover:opacity-80 disabled:opacity-50 ${
-                        table.status === "FREE" ? "bg-status-delivered" : "bg-status-preparing"
+                      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition-opacity hover:opacity-75 disabled:opacity-50 ${
+                        table.status === "FREE" ? "bg-status-delivered/15 text-status-delivered" : "bg-status-preparing/15 text-status-preparing"
                       }`}
                     >
+                      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
                       {table.status === "FREE" ? "Libre" : "Ocupada"}
                     </button>
                   </td>
@@ -165,7 +166,7 @@ export function TablesAdminPage() {
                         <Pencil size={14} />
                       </Button>
                       <Button
-                        variant="danger"
+                        variant="dangerGhost"
                         aria-label={`Eliminar mesa ${table.number}`}
                         onClick={() => setDeleting(table)}
                       >

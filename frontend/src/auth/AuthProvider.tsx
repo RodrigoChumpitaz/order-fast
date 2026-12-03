@@ -10,7 +10,7 @@ interface AuthContextValue {
   profile: UserProfile | null;
   loading: boolean;
   signOut: () => Promise<void>;
-  refreshProfile: () => Promise<void>;
+  refreshProfile: () => Promise<UserProfile | null>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -20,12 +20,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  async function loadProfile() {
+  async function loadProfile(): Promise<UserProfile | null> {
     try {
       const { data } = await api.get<ApiSuccess<UserProfile>>("/users/me");
       setProfile(data.data);
+      return data.data;
     } catch {
       setProfile(null);
+      return null;
     }
   }
 
