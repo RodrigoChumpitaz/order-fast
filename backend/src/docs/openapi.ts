@@ -293,6 +293,44 @@ export const openApiDocument = {
         },
       },
     },
+    "/api/v1/images": {
+      post: {
+        tags: ["Productos"],
+        summary: "Subir la imagen de un producto (requiere rol ADMIN)",
+        description:
+          "El cuerpo es el archivo binario (JPG, PNG o WebP, máximo 1 MB). Devuelve la `url` relativa a /api/v1 que se guarda en `imageUrl` del producto.",
+        requestBody: {
+          required: true,
+          content: {
+            "image/webp": { schema: { type: "string", format: "binary" } },
+            "image/jpeg": { schema: { type: "string", format: "binary" } },
+            "image/png": { schema: { type: "string", format: "binary" } },
+          },
+        },
+        responses: {
+          "201": { description: "Imagen subida" },
+          "401": errorResponse("No autenticado"),
+          "403": errorResponse("No autorizado para esta acción"),
+          "413": errorResponse("La imagen supera el máximo de 1 MB."),
+          "422": errorResponse("El archivo debe ser una imagen JPG, PNG o WebP."),
+        },
+      },
+    },
+    "/api/v1/images/{id}": {
+      parameters: [{ $ref: "#/components/parameters/IdParam" }],
+      get: {
+        tags: ["Productos"],
+        summary: "Obtener una imagen subida",
+        security: [],
+        responses: {
+          "200": {
+            description: "Archivo de imagen",
+            content: { "image/webp": { schema: { type: "string", format: "binary" } } },
+          },
+          "404": errorResponse("Imagen no encontrada."),
+        },
+      },
+    },
     "/api/v1/products/{id}/availability": {
       parameters: [{ $ref: "#/components/parameters/IdParam" }],
       patch: {
@@ -672,6 +710,48 @@ export const openApiDocument = {
         },
       },
     },
+    "/api/v1/orders/me": {
+      get: {
+        tags: ["Pedidos"],
+        summary: "Listar los pedidos del usuario autenticado",
+        description: "Del más reciente al más antiguo. No incluye los pedidos que hizo como invitado.",
+        parameters: [
+          { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 } },
+          {
+            name: "limit",
+            in: "query",
+            required: false,
+            schema: { type: "integer", minimum: 1, maximum: 100, default: 20 },
+          },
+        ],
+        responses: {
+          "200": {
+            description: "Lista paginada de pedidos propios",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean" },
+                    data: { type: "array", items: { $ref: "#/components/schemas/OrderTracking" } },
+                    meta: {
+                      type: "object",
+                      properties: {
+                        page: { type: "integer" },
+                        limit: { type: "integer" },
+                        total: { type: "integer" },
+                        totalPages: { type: "integer" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          "401": errorResponse("No autenticado"),
+        },
+      },
+    },
     "/api/v1/orders/wait-estimate": {
       get: {
         tags: ["Pedidos"],
@@ -761,7 +841,7 @@ export const openApiDocument = {
           "404": errorResponse("Pedido no encontrado."),
           "409": errorResponse("El pedido fue modificado al mismo tiempo por otra operación."),
           "422": errorResponse(
-            'No se puede ejecutar la acción indicada desde el estado actual del pedido, o el saldo de puntos quedaría negativo.',
+            'No se puede ejecutar la acción indicada desde el estado actual del pedido.',
           ),
         },
       },
@@ -1204,6 +1284,7 @@ export const openApiDocument = {
           name: { type: "string", example: "Postres" },
           slug: { type: "string", example: "postres" },
           order: { type: "integer", example: 0 },
+          imageUrl: { type: "string", example: "", description: "URL completa, o /images/{id} si se subió a la API" },
           isActive: { type: "boolean", example: true },
           createdAt: { type: "string", format: "date-time" },
           updatedAt: { type: "string", format: "date-time" },
@@ -1216,7 +1297,10 @@ export const openApiDocument = {
           name: { type: "string", example: "Brownie" },
           description: { type: "string", example: "" },
           price: { type: "number", example: 12.5 },
-          imageUrl: { type: "string", example: "" },
+          compareAtPrice: { type: "number", nullable: true, example: 15, description: "Precio antes del descuento" },
+          isPromo: { type: "boolean", example: false, description: "Destacado como promo del día" },
+          order: { type: "integer", nullable: true, example: 1, description: "Posición en la carta" },
+          imageUrl: { type: "string", example: "", description: "URL completa, o /images/{id} si se subió a la API" },
           category: {
             description: "ObjectId de la categoría, o la categoría poblada en GET",
             oneOf: [{ type: "string" }, { $ref: "#/components/schemas/Category" }],
@@ -1551,6 +1635,7 @@ export const openApiDocument = {
         properties: {
           name: { type: "string", example: "Postres" },
           order: { type: "integer", minimum: 0, example: 0 },
+          imageUrl: { type: "string" },
         },
       },
       UpdateCategoryRequest: {
@@ -1558,6 +1643,7 @@ export const openApiDocument = {
         properties: {
           name: { type: "string" },
           order: { type: "integer", minimum: 0 },
+          imageUrl: { type: "string" },
           isActive: { type: "boolean" },
         },
       },
@@ -1568,6 +1654,9 @@ export const openApiDocument = {
           name: { type: "string", example: "Brownie" },
           description: { type: "string" },
           price: { type: "number", minimum: 0, example: 12.5 },
+          compareAtPrice: { type: "number", nullable: true, minimum: 0 },
+          isPromo: { type: "boolean" },
+          order: { type: "integer", nullable: true, minimum: 1 },
           imageUrl: { type: "string" },
           category: { type: "string", example: "6aac82df001fa4d642c66706" },
           stock: { type: "integer", nullable: true, minimum: 0 },
@@ -1579,6 +1668,9 @@ export const openApiDocument = {
           name: { type: "string" },
           description: { type: "string" },
           price: { type: "number", minimum: 0 },
+          compareAtPrice: { type: "number", nullable: true, minimum: 0 },
+          isPromo: { type: "boolean" },
+          order: { type: "integer", nullable: true, minimum: 1 },
           imageUrl: { type: "string" },
           category: { type: "string" },
           stock: { type: "integer", nullable: true, minimum: 0 },

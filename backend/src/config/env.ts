@@ -23,6 +23,8 @@ const envSchema = z.object({
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(1500),
   ORDER_CREATE_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
   DNI_LOOKUP_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
+  // Vacío = consulta de DNI simulada
+  DECOLECTA_TOKEN: z.string().trim().optional(),
 
   ORDER_PENDING_TIMEOUT_MINUTES: z.coerce.number().int().positive().default(30),
   CRON_SECRET: z.string().min(16).optional(),

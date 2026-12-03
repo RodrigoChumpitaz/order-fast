@@ -16,6 +16,8 @@ export async function startTestApp(envOverrides: Record<string, string> = {}): P
     SUPABASE_SERVICE_ROLE_KEY: "service",
     RATE_LIMIT_MAX: "10000",
     ORDER_CREATE_RATE_LIMIT_MAX: "10000",
+    // Aunque el .env tenga un token real, las pruebas usan el proveedor simulado
+    DECOLECTA_TOKEN: "",
     ...envOverrides,
   });
 

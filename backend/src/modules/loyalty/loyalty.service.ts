@@ -67,6 +67,25 @@ export async function insertPointsMovement(
   return entry;
 }
 
+// Quita los puntos que dio un pedido reembolsado. Si el cliente ya gastó parte, descuenta solo lo que le queda
+export async function reversePoints(customerId: unknown, points: number, opts: { order: unknown; session: ClientSession }) {
+  const amount = Math.min(points, await getCurrentBalance(customerId, opts.session));
+  if (amount <= 0) return;
+  await insertPointsMovement(customerId, "ADMIN_ADJUSTMENT", -amount, {
+    ...opts,
+    description: "Reverso de puntos por reembolso",
+  });
+}
+
+// El cupón de un pedido cancelado vuelve a su dueño con su vencimiento original
+export async function releaseCoupon(couponId: unknown, orderId: unknown, session: ClientSession) {
+  await CouponModel.updateOne(
+    { _id: couponId, usedInOrder: orderId, status: "USED" },
+    { $set: { status: "AVAILABLE", usedAt: null, usedInOrder: null } },
+    { session },
+  );
+}
+
 export async function getMyPointsBalance(customerId: unknown) {
   return getCurrentBalance(customerId);
 }

@@ -16,6 +16,7 @@ import type {
 export interface CategoryInput {
   name: string;
   order?: number;
+  imageUrl?: string;
 }
 
 export async function createCategory(input: CategoryInput): Promise<Category> {
@@ -36,6 +37,9 @@ export interface ProductInput {
   name: string;
   description?: string;
   price: number;
+  compareAtPrice?: number | null;
+  isPromo?: boolean;
+  order?: number | null;
   imageUrl?: string;
   category: string;
   stock?: number | null;
@@ -49,6 +53,18 @@ export async function createProduct(input: ProductInput): Promise<Product> {
 export async function updateProduct(id: string, input: Partial<ProductInput>): Promise<Product> {
   const { data } = await api.patch<ApiSuccess<Product>>(`/products/${id}`, input);
   return data.data;
+}
+
+export async function setProductAvailability(id: string, isAvailable: boolean): Promise<Product> {
+  const { data } = await api.patch<ApiSuccess<Product>>(`/products/${id}/availability`, { isAvailable });
+  return data.data;
+}
+
+export async function uploadImage(blob: Blob): Promise<string> {
+  const { data } = await api.post<ApiSuccess<{ url: string }>>("/images", blob, {
+    headers: { "Content-Type": blob.type },
+  });
+  return data.data.url;
 }
 
 export async function deleteProduct(id: string): Promise<void> {

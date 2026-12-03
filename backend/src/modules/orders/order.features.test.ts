@@ -51,6 +51,26 @@ async function deliver(id: string) {
   for (const action of ["prepare", "markReady", "deliver"]) await transition(id, action).expect(200);
 }
 
+describe("Producto agotado", () => {
+  const setAvailability = (user: string, isAvailable: boolean) =>
+    request(app).patch(`/api/v1/products/${productId}/availability`).set(auth(user)).send({ isAvailable });
+  const order = () =>
+    request(app)
+      .post("/api/v1/orders")
+      .send({ type: "TAKEAWAY", items: [{ product: productId, quantity: 1 }], guestName: "Ana" });
+
+  it("el personal lo marca y deja de poder pedirse hasta que vuelve a estar disponible", async () => {
+    await setAvailability("customer-a", false).expect(403);
+    await setAvailability("staff-1", false).expect(200);
+    try {
+      expect((await order()).status).toBe(422);
+    } finally {
+      await setAvailability("admin-1", true).expect(200);
+    }
+    await order().expect(201);
+  });
+});
+
 describe("Registro del método de pago (RF18)", () => {
   it("exige el método de pago al confirmar", async () => {
     const { id } = await createGuestOrder();
@@ -140,6 +160,107 @@ describe("Reseñas y calificación (RF20)", () => {
     expect(res.body.data.average).toBe(4.5);
     expect(res.body.data.reviews).toHaveLength(2);
     expect((await request(app).get("/api/v1/reviews").set(auth("customer-a"))).status).toBe(403);
+  });
+});
+
+describe("Puntos y cupones al cancelar o reembolsar", () => {
+  const customer = auth("customer-puntos");
+
+  async function seedCoupon() {
+    const { CouponTemplateModel } = await import("../loyalty/couponTemplate.model");
+    const { CouponModel } = await import("../loyalty/coupon.model");
+    await request(app).get("/api/v1/users/me").set(customer).expect(200);
+    const user = await UserModel.findOne({ supabaseUserId: "customer-puntos" });
+    const template = await CouponTemplateModel.create({
+      name: "10%",
+      pointsCost: 5,
+      discountType: "PERCENTAGE",
+      discountValue: 10,
+    });
+    const coupon = await CouponModel.create({
+      customer: user!._id,
+      template: template._id,
+      uniqueCode: `C${Date.now()}`,
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+    return { user: user!, template, coupon, CouponModel };
+  }
+
+  async function createOrder(body: Record<string, unknown> = {}) {
+    const res = await request(app)
+      .post("/api/v1/orders")
+      .set(customer)
+      .send({ type: "TAKEAWAY", items: [{ product: productId, quantity: 4 }], ...body })
+      .expect(201);
+    return res.body.data._id as string;
+  }
+
+  it("devuelve el cupón al cancelar y permite volver a usarlo", async () => {
+    const { coupon, CouponModel } = await seedCoupon();
+    const id = await createOrder({ couponCode: coupon.uniqueCode });
+    expect((await CouponModel.findById(coupon._id))!.status).toBe("USED");
+
+    await request(app).patch(`/api/v1/orders/${id}/status`).set(customer).send({ action: "cancel" }).expect(200);
+    expect(await CouponModel.findById(coupon._id)).toMatchObject({ status: "AVAILABLE", usedAt: null, usedInOrder: null });
+
+    const second = await createOrder({ couponCode: coupon.uniqueCode });
+    await deliver(second);
+    await request(app).patch(`/api/v1/orders/${second}/status`).set(auth("admin-1")).send({ action: "refund" }).expect(200);
+    expect((await CouponModel.findById(coupon._id))!.status).toBe("USED");
+  });
+
+  it("reembolsa aunque el cliente haya gastado los puntos, sin dejar saldo negativo", async () => {
+    const { user, template } = await seedCoupon();
+    const { getMyPointsBalance } = await import("../loyalty/loyalty.service");
+    const refund = (id: string) =>
+      request(app).patch(`/api/v1/orders/${id}/status`).set(auth("admin-1")).send({ action: "refund" }).expect(200);
+    const before = await getMyPointsBalance(user._id);
+    expect(before).toBe(0);
+
+    const id = await createOrder(); // S/ 10 = 10 puntos
+    await deliver(id);
+    expect(await getMyPointsBalance(user._id)).toBe(10);
+    const redeem = () =>
+      request(app).post("/api/v1/loyalty/coupons/redeem").set(customer).send({ templateId: template.id }).expect(201);
+    await redeem();
+    await refund(id); // ganó 10, le quedan 5
+    expect(await getMyPointsBalance(user._id)).toBe(0);
+
+    const other = await createOrder();
+    await deliver(other);
+    await redeem();
+    await redeem();
+    await refund(other); // no le queda ninguno
+    expect(await getMyPointsBalance(user._id)).toBe(0);
+    expect((await OrderModel.findById(other))!.status).toBe("REFUNDED");
+  });
+});
+
+describe("Recrear lo eliminado", () => {
+  const send = (method: "post" | "delete", url: string, body = {}) =>
+    request(app)[method](`/api/v1${url}`).set(auth("admin-1")).send(body);
+
+  it("crear una categoría eliminada la recupera con su foto; una activa sigue siendo duplicada", async () => {
+    const created = await send("post", "/categories", { name: "Licores", order: 2, imageUrl: "https://x.test/a.jpg" });
+    await send("post", "/categories", { name: "Licores" }).expect(409);
+    await send("delete", `/categories/${created.body.data._id}`).expect(200);
+
+    const again = await send("post", "/categories", { name: "Licores", order: 7, imageUrl: "" }).expect(201);
+    expect(again.body.data).toMatchObject({
+      _id: created.body.data._id,
+      order: 7,
+      imageUrl: "https://x.test/a.jpg",
+      isActive: true,
+    });
+  });
+
+  it("crear una mesa eliminada la recupera con el mismo QR", async () => {
+    const created = await send("post", "/tables", { number: 50, capacity: 2 }).expect(201);
+    await send("post", "/tables", { number: 50 }).expect(409);
+    await send("delete", `/tables/${created.body.data._id}`).expect(200);
+
+    const again = await send("post", "/tables", { number: 50, capacity: 6 }).expect(201);
+    expect(again.body.data).toMatchObject({ _id: created.body.data._id, capacity: 6, isActive: true });
   });
 });
 

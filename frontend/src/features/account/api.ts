@@ -1,5 +1,16 @@
 import { api, type ApiSuccess } from "@/lib/api";
-import type { Coupon, CouponTemplate, PointsMovement, UserProfile } from "@/types";
+import type { Coupon, CouponTemplate, OrderTracking, PaginationMeta, PointsMovement, UserProfile } from "@/types";
+
+export async function fetchMyOrders(
+  page: number,
+  limit: number,
+): Promise<{ orders: OrderTracking[]; meta: PaginationMeta }> {
+  const { data } = await api.get<ApiSuccess<OrderTracking[]>>("/orders/me", { params: { page, limit } });
+  return {
+    orders: data.data,
+    meta: data.meta ?? { page, limit, total: data.data.length, totalPages: 1 },
+  };
+}
 
 export async function fetchPointsBalance(): Promise<number> {
   const { data } = await api.get<ApiSuccess<{ balance: number }>>("/loyalty/points/me");

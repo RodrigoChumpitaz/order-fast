@@ -1,12 +1,15 @@
+import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchOrder, transitionOrderStatus } from "./api";
 import { useOrdersRealtime } from "./useOrdersRealtime";
 import { Spinner } from "@/components/ui/Spinner";
 import { OrderStatusBadge } from "@/components/ui/Badge";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import { formatCurrency, getOrderProgress, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "@/lib/format";
 import { ReviewForm } from "./ReviewForm";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { apiErrorMessage } from "@/lib/api";
 import { useToastStore } from "@/stores/toastStore";
 
@@ -14,6 +17,7 @@ export function OrderTrackingPage() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const showToast = useToastStore((state) => state.showToast);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   const orderQuery = useQuery({
     queryKey: ["order", id],
@@ -28,13 +32,11 @@ export function OrderTrackingPage() {
     onSuccess: () => {
       showToast("Pedido cancelado");
       queryClient.invalidateQueries({ queryKey: ["order", id] });
+      queryClient.invalidateQueries({ queryKey: ["my-coupons"] });
     },
     onError: (error) => showToast(apiErrorMessage(error), "error"),
+    onSettled: () => setConfirmingCancel(false),
   });
-
-  function handleCancel() {
-    if (window.confirm("¿Seguro que quieres cancelar tu pedido?")) cancelMutation.mutate();
-  }
 
   useOrdersRealtime({
     onStatusChanged: (payload) => {
@@ -77,12 +79,7 @@ export function OrderTrackingPage() {
 
       <p className="text-sm text-muted">{order.type === "DINE_IN" ? `Mesa ${table?.number ?? ""}` : "Para recoger"}</p>
 
-      <div className="h-2 w-full overflow-hidden rounded-full bg-border">
-        <div
-          className="h-full rounded-full bg-primary transition-all"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
+      <ProgressBar percent={progress} active={progress < 100} />
 
       <div className="rounded-xl border border-border bg-surface p-4">
         <div className="flex flex-col gap-1">
@@ -126,10 +123,22 @@ export function OrderTrackingPage() {
       {order.status === "DELIVERED" && <ReviewForm orderId={order._id} review={order.review} />}
 
       {order.status === "PENDING" && (
-        <Button variant="danger" onClick={handleCancel} disabled={cancelMutation.isPending} className="w-full">
-          {cancelMutation.isPending ? "Cancelando..." : "Cancelar pedido"}
+        <Button variant="danger" onClick={() => setConfirmingCancel(true)} className="w-full">
+          Cancelar pedido
         </Button>
       )}
+
+      <ConfirmDialog
+        open={confirmingCancel}
+        title="Cancelar pedido"
+        confirmLabel="Sí, cancelar"
+        cancelLabel="Volver"
+        loading={cancelMutation.isPending}
+        onConfirm={() => cancelMutation.mutate()}
+        onClose={() => setConfirmingCancel(false)}
+      >
+        ¿Seguro que quieres cancelar tu pedido?
+      </ConfirmDialog>
     </div>
   );
 }

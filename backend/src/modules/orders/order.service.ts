@@ -218,6 +218,24 @@ export async function listOrders(filters: { status?: OrderStatus; page?: number;
   return { orders, total, page, limit };
 }
 
+// Pedidos hechos con la cuenta del cliente; los que hizo como invitado no están vinculados a ella
+export async function listMyOrders(customerId: unknown, filters: { page?: number; limit?: number }) {
+  const page = filters.page ?? 1;
+  const limit = filters.limit ?? 20;
+  const query = { customer: customerId };
+
+  const [orders, total] = await Promise.all([
+    OrderModel.find(query)
+      .populate({ path: "table", select: "number" })
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    OrderModel.countDocuments(query),
+  ]);
+
+  return { orders: orders.map(toTrackingView), total, page, limit };
+}
+
 // Devuelve el pedido solo al personal, al cliente dueño o al invitado con su credencial.
 // Cualquier otro caso responde 404 para no confirmar que el pedido existe.
 export async function getOrderById(id: string, actor: OrderActor) {
@@ -298,6 +316,7 @@ export async function transitionOrder(
           { session },
         );
       }
+      if (order.appliedCoupon) await loyaltyService.releaseCoupon(order.appliedCoupon, order._id, session);
     }
 
     if (action === "deliver" && order.customer) {
@@ -314,11 +333,7 @@ export async function transitionOrder(
     }
 
     if (action === "refund" && order.customer && order.pointsEarned > 0) {
-      await loyaltyService.insertPointsMovement(order.customer, "ADMIN_ADJUSTMENT", -order.pointsEarned, {
-        order: order._id,
-        description: "Reverso de puntos por reembolso",
-        session,
-      });
+      await loyaltyService.reversePoints(order.customer, order.pointsEarned, { order: order._id, session });
     }
 
     if (action === "confirm" && opts.paymentMethod) {

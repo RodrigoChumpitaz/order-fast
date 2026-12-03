@@ -74,6 +74,7 @@ npm run dev
 | `ORDER_CREATE_RATE_LIMIT_MAX` | No (default `30`) | Máximo de pedidos creados por IP (o por cliente con sesión) dentro de la ventana. El personal está exento |
 | `ORDER_PENDING_TIMEOUT_MINUTES` | No (default `30`) | Minutos que un pedido puede seguir `PENDING` antes de cancelarse automáticamente |
 | `DNI_LOOKUP_RATE_LIMIT_MAX` | No (default `10`) | Consultas de DNI por IP dentro de la ventana |
+| `DECOLECTA_TOKEN` | No | Token de [Decolecta](https://decolecta.com) para consultar DNI reales. Sin él se usa un proveedor simulado |
 | `CRON_SECRET` | Para el mantenimiento | Secreto (mín. 16 caracteres) que protege `POST /maintenance/run`. Debe coincidir con el secret `CRON_SECRET` del repositorio en GitHub |
 
 ### Scripts disponibles
@@ -123,7 +124,7 @@ CRUD mínimo sobre el perfil reflejado en Mongo. Cada usuario puede actualizar s
 El cliente dueño o el invitado con su credencial califica (1 a 5 estrellas y comentario opcional) un pedido `DELIVERED`, una sola vez. El personal ve todas las reseñas y el promedio en la pantalla **Reseñas**.
 
 ### `identity` — Consulta de DNI (RF12)
-`GET /identity/dni/{dni}` devuelve el nombre de la persona para autocompletar el checkout del invitado o el perfil del cliente. La consulta la hace siempre el backend. **Por ahora usa un proveedor simulado** (no hay API contratada): los DNIs de prueba son `12345678`, `45678912`, `70123456` y `87654321`; `99999999` simula una caída del proveedor (502). Para conectar el servicio real basta con implementar la interfaz `DniProvider` (`backend/src/modules/identity/dni.provider.ts`). Tiene un límite de consultas por IP para evitar la enumeración de documentos.
+`GET /identity/dni/{dni}` devuelve el nombre de la persona para autocompletar el checkout del invitado o el perfil del cliente. La consulta la hace siempre el backend. Con `DECOLECTA_TOKEN` consulta la API de Decolecta. **Sin token usa un proveedor simulado**: los DNIs de prueba son `12345678`, `45678912`, `70123456` y `87654321`; `99999999` simula una caída del proveedor (502). Para cambiar de servicio basta con implementar la interfaz `DniProvider` (`backend/src/modules/identity/dni.provider.ts`). Tiene un límite de consultas por IP para evitar la enumeración de documentos, y el DNI no se guarda ni aparece en los registros.
 
 ### `categories` — Categorías del menú
 CRUD con slug automático y soft delete. Lectura **pública** (sin login) para que cualquiera pueda ver la carta escaneando el QR de una mesa. El campo `order` define el orden manual de aparición en el menú.
@@ -166,7 +167,8 @@ Cualquier otro caso recibe `404` sin revelar si el pedido existe. El cliente y e
 - Configuración de la tasa de conversión (`pointsPerCurrencyUnit`, cuántos puntos se ganan por unidad monetaria gastada).
 - Ledger de puntos append-only (nunca se edita ni borra un movimiento, solo se agregan nuevos) con una validación central: **el saldo nunca puede quedar negativo**.
 - Catálogo de recompensas canjeables por puntos (`CouponTemplate`) y los cupones ya canjeados por cada cliente (`Coupon`).
-- Los puntos se otorgan automáticamente al `deliver` un pedido (solo si tiene cliente autenticado) y se revierten al `refund` — si el cliente ya gastó esos puntos en otro canje, el reembolso se bloquea en vez de dejar el saldo negativo.
+- Los puntos se otorgan automáticamente al `deliver` un pedido (solo si tiene cliente autenticado) y se revierten al `refund` — si el cliente ya gastó parte de esos puntos, se descuentan solo los que le quedan: el reembolso nunca se bloquea ni deja el saldo negativo.
+- Al cancelar un pedido (a mano o por vencimiento), el cupón aplicado vuelve a estar disponible con su fecha de vencimiento original. Un reembolso no lo devuelve.
 
 ### `notifications` — Notificaciones al cliente
 Feed de notificaciones por usuario (no hay notificaciones "para todo el staff" — para eso ya alcanza con filtrar `GET /orders?status=PENDING`). Cada cambio de estado de un pedido genera una notificación automática para el cliente dueño del pedido.
@@ -192,6 +194,7 @@ Feed de notificaciones por usuario (no hay notificaciones "para todo el staff" �
 | `name` | string | Nombre, único |
 | `slug` | string | Generado automáticamente a partir de `name` |
 | `order` | number | Orden manual de aparición en el menú (default `0`, desempata alfabéticamente) |
+| `imageUrl` | string | Imagen de su pestaña en la carta, opcional. Sin ella se usa la foto de uno de sus productos |
 | `isActive` | boolean | Soft delete |
 
 ### `Product`
@@ -200,7 +203,10 @@ Feed de notificaciones por usuario (no hay notificaciones "para todo el staff" �
 | `name` | string | Nombre del producto |
 | `description` | string | Descripción, opcional |
 | `price` | number | Precio unitario |
-| `imageUrl` | string | URL de la imagen, opcional |
+| `compareAtPrice` | number \| `null` | Precio antes del descuento, opcional. Debe ser mayor que `price`; solo se muestra tachado, no afecta el cobro |
+| `isPromo` | boolean | Destaca el producto como "Promo del día" |
+| `order` | number \| `null` | Posición en la carta, opcional: primero los que tienen una (de menor a mayor), luego las promos y después por categoría |
+| `imageUrl` | string | Imagen, opcional: URL completa o `/images/{id}` si se subió desde el panel |
 | `category` | ObjectId → `Category` | Categoría a la que pertenece |
 | `stock` | number \| `null` | `null` = sin control de stock (se prepara siempre); número = unidades disponibles hoy |
 | `isAvailable` | boolean | Disponibilidad rápida ("se acabó por hoy") sin tocar el resto de los datos |
@@ -325,7 +331,7 @@ Todos bajo el prefijo `/api/v1`, salvo `/health` y `/api/docs`. Formato de respu
 |---|---|---|---|
 | GET | `/categories` | Pública | Listar categorías activas |
 | GET | `/categories/{id}` | Pública | Obtener una categoría |
-| POST | `/categories` | ADMIN | Crear categoría |
+| POST | `/categories` | ADMIN | Crear categoría. Si había una eliminada con ese nombre, la recupera |
 | PATCH | `/categories/{id}` | ADMIN | Actualizar categoría |
 | DELETE | `/categories/{id}` | ADMIN | Eliminar (soft delete) |
 
@@ -338,6 +344,8 @@ Todos bajo el prefijo `/api/v1`, salvo `/health` y `/api/docs`. Formato de respu
 | PATCH | `/products/{id}` | ADMIN | Actualizar producto |
 | PATCH | `/products/{id}/availability` | STAFF o ADMIN | Cambiar disponibilidad rápida |
 | DELETE | `/products/{id}` | ADMIN | Eliminar (soft delete) |
+| POST | `/images` | ADMIN | Subir la imagen de un producto o categoría (JPG, PNG o WebP, máx. 1 MB; se guarda en MongoDB) |
+| GET | `/images/{id}` | Pública | Obtener una imagen subida |
 
 ### Usuarios (`/users`)
 | Método | Ruta | Auth | Descripción |
@@ -353,7 +361,7 @@ Todos bajo el prefijo `/api/v1`, salvo `/health` y `/api/docs`. Formato de respu
 | GET | `/tables` | STAFF o ADMIN | Listar mesas activas |
 | GET | `/tables/{id}` | Pública | Obtener una mesa (usado por el QR) |
 | GET | `/tables/{id}/qr` | ADMIN | Descargar el QR de la mesa (PNG) |
-| POST | `/tables` | ADMIN | Crear mesa |
+| POST | `/tables` | ADMIN | Crear mesa. Si había una eliminada con ese número, la recupera (mismo QR) |
 | PATCH | `/tables/{id}` | ADMIN | Actualizar mesa |
 | DELETE | `/tables/{id}` | ADMIN | Eliminar (soft delete) |
 
@@ -362,6 +370,7 @@ Todos bajo el prefijo `/api/v1`, salvo `/health` y `/api/docs`. Formato de respu
 |---|---|---|---|
 | POST | `/orders` | Opcional | Crear pedido (con o sin sesión). A los invitados les devuelve `guestAccessToken` |
 | GET | `/orders` | STAFF o ADMIN | Listar pedidos (`?status=<estado>` opcional) |
+| GET | `/orders/me` | Cualquier autenticado | Listar mis pedidos, del más reciente al más antiguo, paginado (`page`, `limit`). No incluye los hechos como invitado |
 | GET | `/orders/wait-estimate` | Pública | Estimación de tiempo de espera actual |
 | GET | `/orders/{id}` | STAFF/ADMIN, cliente dueño o invitado con `X-Order-Token` | Obtener un pedido |
 | PATCH | `/orders/{id}/status` | Depende de la `action` (ver abajo) | Único endpoint para toda la FSM |
@@ -409,7 +418,7 @@ Permisos por `action` en `PATCH /orders/{id}/status`:
 ### Identidad (`/identity`)
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| GET | `/identity/dni/{dni}` | Pública (con límite por IP) | Consultar nombre por DNI (proveedor simulado) |
+| GET | `/identity/dni/{dni}` | Pública (con límite por IP) | Consultar nombre por DNI (Decolecta, o simulado si no hay token) |
 
 ### Mantenimiento (`/maintenance`)
 | Método | Ruta | Auth | Descripción |

@@ -47,6 +47,7 @@ export function DniLookup({ onFound }: { onFound: (record: DniRecord) => void })
         </Button>
       </div>
       {error && <p className="mt-1 text-xs text-status-cancelled">{error}</p>}
+      <p className="mt-1 text-xs text-muted">Solo lo usamos para buscar tu nombre. No guardamos tu DNI.</p>
     </div>
   );
 }

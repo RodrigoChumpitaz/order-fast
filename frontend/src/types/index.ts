@@ -15,6 +15,7 @@ export interface Category {
   name: string;
   slug: string;
   order: number;
+  imageUrl: string;
   isActive: boolean;
 }
 
@@ -23,6 +24,9 @@ export interface Product {
   name: string;
   description: string;
   price: number;
+  compareAtPrice: number | null;
+  isPromo: boolean;
+  order: number | null;
   imageUrl: string;
   category: string | Category;
   stock: number | null;

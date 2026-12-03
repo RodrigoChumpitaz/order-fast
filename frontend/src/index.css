@@ -25,6 +25,37 @@
   --color-status-delivered: #16a34a;
   --color-status-cancelled: #dc2626;
   --color-status-refunded: #7c3aed;
+
+  --animate-fade-in: fade-in 0.25s ease-out;
+  --animate-pop: pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+  --animate-bar-fill: bar-fill 1s ease-out;
+  --animate-shimmer: shimmer 1.8s ease-in-out infinite;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes pop {
+    from {
+      transform: scale(0.5);
+      opacity: 0;
+    }
+  }
+  /* Sin "to": llega hasta el ancho que tenga la barra */
+  @keyframes bar-fill {
+    from {
+      width: 0;
+    }
+  }
+  @keyframes shimmer {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -51,6 +82,23 @@
   --color-primary: #2dd4bf;
   --color-primary-hover: #5eead4;
   --color-primary-foreground: #062420;
+}
+
+/* En pantallas táctiles no hay mouse: la foto crece al llegar al centro de la pantalla y vuelve a su
+   tamaño al salir. Los navegadores que no lo soportan muestran la foto quieta. */
+@supports (animation-timeline: view()) {
+  @media (hover: none) and (prefers-reduced-motion: no-preference) {
+    .scroll-zoom {
+      animation: scroll-zoom linear both;
+      animation-timeline: view();
+    }
+  }
+}
+
+@keyframes scroll-zoom {
+  50% {
+    scale: 1.18;
+  }
 }
 
 body {

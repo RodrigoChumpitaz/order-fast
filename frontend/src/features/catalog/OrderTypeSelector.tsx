@@ -57,7 +57,7 @@ export function OrderTypeSelector() {
       <div className="flex gap-2">
         <button
           onClick={() => setShowTableInput(false)}
-          className={`rounded-full border px-4 py-1.5 text-sm font-medium ${
+          className={`cursor-pointer rounded-lg border px-4 py-1.5 text-sm font-medium ${
             !showTableInput
               ? "border-primary bg-primary text-primary-foreground"
               : "border-border bg-surface text-ink"
@@ -67,7 +67,7 @@ export function OrderTypeSelector() {
         </button>
         <button
           onClick={() => setShowTableInput(true)}
-          className={`rounded-full border px-4 py-1.5 text-sm font-medium ${
+          className={`cursor-pointer rounded-lg border px-4 py-1.5 text-sm font-medium ${
             showTableInput
               ? "border-primary bg-primary text-primary-foreground"
               : "border-border bg-surface text-ink"

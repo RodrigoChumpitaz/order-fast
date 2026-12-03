@@ -15,6 +15,7 @@ import { LoyaltyAdminPage } from "@/features/admin/LoyaltyAdminPage";
 import { ReviewsAdminPage } from "@/features/admin/ReviewsAdminPage";
 import { AccountPage } from "@/features/account/AccountPage";
 import { NotificationsPage } from "@/features/notifications/NotificationsPage";
+import { PrivacyPage } from "@/features/legal/PrivacyPage";
 import { RequireRole } from "@/auth/RequireRole";
 
 export function App() {
@@ -27,6 +28,7 @@ export function App() {
         <Route path="/checkout" element={<CheckoutPage />} />
         <Route path="/pedido/:id" element={<OrderTrackingPage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/privacidad" element={<PrivacyPage />} />
         <Route
           path="/mi-cuenta"
           element={
