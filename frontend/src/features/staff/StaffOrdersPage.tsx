@@ -163,7 +163,7 @@ export function StaffOrdersPage() {
                 const customer = typeof order.customer === "object" ? (order.customer as UserProfile) : null;
                 const who = customer?.name || customer?.email || order.guestName || "Cliente";
                 const phone = customer?.phone || order.guestPhone;
-                const actions = availableActionsForStaff(order.status, profile.role);
+                const actions = availableActionsForStaff(order.status, profile.role, !!order.payment?.method);
 
                 return (
                   <tr key={order._id} className="border-t border-border align-top">

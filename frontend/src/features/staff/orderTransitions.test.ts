@@ -14,6 +14,11 @@ describe("availableActionsForStaff", () => {
     expect(availableActionsForStaff("DELIVERED", "STAFF")).not.toContain("refund");
   });
 
+  it("solo se puede reembolsar un pedido cancelado si se llegó a cobrar", () => {
+    expect(availableActionsForStaff("CANCELLED", "ADMIN", false)).not.toContain("refund");
+    expect(availableActionsForStaff("CANCELLED", "ADMIN", true)).toContain("refund");
+  });
+
   it("un pedido reembolsado (estado terminal) no tiene acciones disponibles para nadie", () => {
     expect(availableActionsForStaff("REFUNDED", "ADMIN")).toEqual([]);
     expect(availableActionsForStaff("REFUNDED", "STAFF")).toEqual([]);

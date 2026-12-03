@@ -308,6 +308,11 @@ export async function transitionOrder(
 
     const nextStatus = validateTransition(order.status as OrderStatus, action);
 
+    // Solo se reembolsa lo cobrado: un pedido cancelado antes de registrar el pago no tiene nada que devolver
+    if (action === "refund" && order.status === "CANCELLED" && !order.payment?.method) {
+      throw new BusinessRuleError("Este pedido se canceló antes de cobrarse: no hay nada que reembolsar.");
+    }
+
     if (action === "cancel") {
       for (const item of order.items) {
         await ProductModel.updateOne(

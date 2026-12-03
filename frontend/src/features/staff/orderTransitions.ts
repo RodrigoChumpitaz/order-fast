@@ -28,7 +28,10 @@ const ACTION_ROLES: Partial<Record<OrderAction, Role[]>> = {
   refund: ["ADMIN"],
 };
 
-export function availableActionsForStaff(status: OrderStatus, role: Role): OrderAction[] {
+// `paid`: si el pedido tiene un pago registrado. Un cancelado sin cobrar no tiene nada que reembolsar
+export function availableActionsForStaff(status: OrderStatus, role: Role, paid = true): OrderAction[] {
   const transitions = VALID_TRANSITIONS[status];
-  return (Object.keys(transitions) as OrderAction[]).filter((action) => ACTION_ROLES[action]?.includes(role));
+  return (Object.keys(transitions) as OrderAction[]).filter(
+    (action) => ACTION_ROLES[action]?.includes(role) && !(action === "refund" && status === "CANCELLED" && !paid),
+  );
 }

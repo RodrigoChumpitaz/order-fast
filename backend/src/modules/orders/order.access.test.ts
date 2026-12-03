@@ -226,10 +226,23 @@ describe("Cambios de estado por rol", () => {
 
   it("el reembolso queda restringido a ADMIN", async () => {
     const { id } = await createGuestOrder();
+    await request(app)
+      .patch(`/api/v1/orders/${id}/status`)
+      .set(auth("staff-1"))
+      .send({ action: "confirm", paymentMethod: "CASH" })
+      .expect(200);
     await cancel(id, auth("staff-1")).expect(200);
     const asStaff = await request(app).patch(`/api/v1/orders/${id}/status`).set(auth("staff-1")).send({ action: "refund" });
     expect(asStaff.status).toBe(403);
     const asAdmin = await request(app).patch(`/api/v1/orders/${id}/status`).set(auth("admin-1")).send({ action: "refund" });
     expect(asAdmin.status).toBe(200);
+  });
+
+  it("no se puede reembolsar un pedido cancelado antes de cobrarse", async () => {
+    const { id } = await createGuestOrder();
+    await cancel(id, auth("staff-1")).expect(200);
+    const res = await request(app).patch(`/api/v1/orders/${id}/status`).set(auth("admin-1")).send({ action: "refund" });
+    expect(res.status).toBe(422);
+    expect((await OrderModel.findById(id))!.status).toBe("CANCELLED");
   });
 });
